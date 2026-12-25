@@ -124,6 +124,28 @@ export class VaultService implements Handlers<PageCommands> {
       return reply;
     });
 
+  previewCode: Handlers<PageCommands>["previewCode"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      return this.#options.askKeeper("previewCode", request);
+    });
+
+  editAccount: Handlers<PageCommands>["editAccount"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { changed } = await this.#options.askKeeper("editAccount", request);
+      if (changed) await this.#save([]);
+      return null;
+    });
+
+  deleteAccount: Handlers<PageCommands>["deleteAccount"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      await this.#options.askKeeper("deleteAccount", request);
+      await this.#save([]);
+      return null;
+    });
+
   async #waitUntil(): Promise<number | null> {
     const { wrong, at } = await this.#options.device.attempts();
     const wait = waitAfter(wrong);

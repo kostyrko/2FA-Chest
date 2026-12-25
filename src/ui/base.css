@@ -59,6 +59,11 @@ button.primary {
   color: var(--on-action);
 }
 
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
 button.link {
   padding: 0 4px;
   border-color: transparent;
@@ -122,4 +127,38 @@ input[type="checkbox"] {
 
 .spacer {
   flex: 1;
+}
+
+.locked {
+  align-items: stretch;
+}
+
+.locked .mark {
+  align-self: center;
+  width: 72px;
+  height: 72px;
+}
+
+.locked h1 {
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.code {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.code.large {
+  font-size: 32px;
+  line-height: 40px;
+}
+
+summary {
+  padding: 4px 0;
+  color: var(--action);
+  cursor: pointer;
 }

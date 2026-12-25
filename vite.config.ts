@@ -20,6 +20,7 @@ export default defineConfig({
     rollupOptions: {
       input: {
         popup: src("popup/popup.html"),
+        account: src("account/account.html"),
         setup: src("setup/setup.html"),
         keeper: src("keeper/keeper.html"),
         background: src("background/index.ts"),

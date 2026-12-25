@@ -1,12 +1,12 @@
-import type { NewAccount } from "../core/account";
+import { accountLabel, type NewAccount } from "../core/account";
 import { decodeBase32 } from "../core/base32";
 import { fromBase64, toBase64 } from "../core/bytes";
-import type { OtpDigits, OtpHash } from "../core/otp";
 import { totp } from "../core/otp";
 import { LinkError, readSetupLink } from "../core/setup-link";
 import { CommandError } from "../shared/errors";
 import { askBackground } from "../shared/messaging";
-import { accountLabel, groupDigits } from "../ui/code";
+import { groupDigits } from "../ui/code";
+import { codeSettings } from "../ui/code-settings";
 import { button, field, h } from "../ui/dom";
 import { text } from "../ui/text.en";
 
@@ -63,27 +63,12 @@ export function addAccount(onDone: () => void): HTMLElement {
       issuer: h("input", { type: "text", autocomplete: "off", value: draft?.issuer ?? "" }),
       name: h("input", { type: "text", autocomplete: "off", value: draft?.name ?? "" }),
       secret: h("input", { type: "text", autocomplete: "off", value: typedSecret }),
-      period: h("input", {
-        type: "number",
-        min: "1",
-        step: "1",
-        value: String(draft?.periodSeconds ?? 30),
-      }),
     };
-    const hash = choice(["SHA-1", "SHA-256", "SHA-512"], draft?.hash ?? "SHA-1");
-    const digits = choice(["6", "7", "8"], String(draft?.digits ?? 6));
+    const settings = codeSettings(draft);
     const issuer = field(words.issuer, inputs.issuer);
     const name = field(words.name, inputs.name);
     const secret = field(words.secret, inputs.secret);
-    const period = field(words.period, inputs.period);
-    const advanced = h(
-      "details",
-      {},
-      h("summary", {}, words.advanced),
-      h("label", { className: "field" }, words.hash, hash),
-      h("label", { className: "field" }, words.digits, digits),
-      period.box,
-    );
+    const advanced = h("details", {}, h("summary", {}, words.advanced), ...settings.fields);
     const form = h(
       "form",
       { noValidate: true },
@@ -96,22 +81,18 @@ export function addAccount(onDone: () => void): HTMLElement {
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       const bytes = decodeBase32(inputs.secret.value);
-      const seconds = Number(inputs.period.value);
+      const chosen = settings.read();
       const hasName = `${inputs.issuer.value}${inputs.name.value}`.trim() !== "";
-      const hasPeriod = Number.isSafeInteger(seconds) && seconds >= 1;
       issuer.say(hasName ? "" : words.problems.name);
       secret.say(bytes ? "" : words.problems.secret);
-      period.say(hasPeriod ? "" : words.problems.period);
-      if (!hasPeriod) advanced.open = true;
-      if (!bytes || !hasName || !hasPeriod) return;
+      if (!chosen) advanced.open = true;
+      if (!bytes || !hasName || !chosen) return;
       const entered: Draft = {
         type: "totp",
         issuer: inputs.issuer.value.trim(),
         name: inputs.name.value.trim(),
         secret: toBase64(bytes),
-        hash: hash.value as OtpHash,
-        digits: Number(digits.value) as OtpDigits,
-        periodSeconds: seconds,
+        ...chosen,
       };
       preview(entered, () => byHand(entered, inputs.secret.value));
     });
@@ -176,11 +157,4 @@ export function addAccount(onDone: () => void): HTMLElement {
   // The page gets its focus only after it has been put on screen.
   queueMicrotask(() => page.querySelector("input")?.focus());
   return page;
-}
-
-function choice(values: string[], selected: string): HTMLSelectElement {
-  const options = values.map((value) =>
-    h("option", { value, selected: value === selected }, value),
-  );
-  return h("select", {}, ...options);
 }

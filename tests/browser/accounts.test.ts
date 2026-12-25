@@ -141,3 +141,70 @@ test("locking clears codes and a half-filled form at once", async ({ context, ex
     await expect(each.getByLabel("Secret")).toHaveCount(0);
   }
 });
+
+/** The popup opens the editor in a new tab. */
+async function openEditor(context: BrowserContext, page: Page, account: string): Promise<Page> {
+  const opening = context.waitForEvent("page");
+  await page.getByRole("button", { name: `Edit ${account}` }).click();
+  const editor = await opening;
+  await editor.setViewportSize({ width: 900, height: 900 });
+  await expect(editor.getByRole("heading", { name: "Edit account" })).toBeVisible();
+  return editor;
+}
+
+test("edit an account, check the new code first, and lock with the form open", async ({
+  context,
+  extensionId,
+}) => {
+  const page = await openPopup(context, extensionId);
+  await addByLink(page, link("GitHub:mikolaj"));
+  const editor = await openEditor(context, page, "GitHub, mikolaj");
+  await editor.getByLabel("Account name").fill("work");
+  await editor.getByLabel("Keep at the top of the list").check();
+  const code = editor.locator(".code");
+  await expect(code).toHaveText(/^\d{3} \d{3}$/);
+  await editor.getByText("Code settings").click();
+  await editor.getByLabel("Digits").selectOption("8");
+  await expect(code).toHaveText(/^\d{4} \d{4}$/);
+  await expect(editor.getByText(/You changed the code settings/)).toBeVisible();
+  await editor.getByLabel("Seconds per code").fill("0");
+  await expect(code).toHaveText("");
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(editor.getByText("Use a whole number of seconds, from 1.")).toBeVisible();
+  await editor.getByLabel("Seconds per code").fill("60");
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(editor.getByText("Saved.")).toBeVisible();
+
+  await editor.getByLabel("Account name").fill("not saved");
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  await expect(popup.locator(".accounts .who")).toHaveText("GitHubwork");
+  await expect(popup.locator(".accounts .code")).toHaveText(/^\d{4} \d{4}$/);
+
+  await popup.getByRole("button", { name: "Lock now" }).click();
+  await expect(editor.getByRole("heading", { name: "2FA Chest is locked" })).toBeVisible();
+  await expect(editor.locator("main")).not.toContainText("GitHub");
+  await editor.getByLabel("Password").fill(PASSWORD);
+  await editor.getByRole("button", { name: "Unlock" }).click();
+  await expect(editor.getByLabel("Account name")).toHaveValue("work");
+});
+
+test("delete an account after a warning, or keep it", async ({ context, extensionId }) => {
+  const page = await openPopup(context, extensionId);
+  await addByLink(page, link("GitHub:mikolaj"));
+  const editor = await openEditor(context, page, "GitHub, mikolaj");
+  const dialog = editor.getByRole("dialog", { name: "Delete GitHub, mikolaj?" });
+  await editor.getByRole("button", { name: "Delete account" }).click();
+  await expect(dialog).toContainText("The site may still ask for this code");
+  await expect(dialog.getByRole("button", { name: "Keep it" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Keep it" }).click();
+  await expect(dialog).toHaveCount(0);
+  await editor.getByRole("button", { name: "Delete account" }).click();
+  await dialog.getByRole("button", { name: "Delete" }).click();
+  await expect(editor.getByText("GitHub, mikolaj was deleted.")).toBeVisible();
+  await editor.reload();
+  await expect(editor.getByText("no longer in your vault")).toBeVisible();
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  await expect(popup.getByText("No accounts yet.")).toBeVisible();
+});

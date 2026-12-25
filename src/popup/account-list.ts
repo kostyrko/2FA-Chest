@@ -1,6 +1,7 @@
+import { accountLabel } from "../core/account";
 import type { AccountView, VaultView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
-import { accountLabel, groupDigits } from "../ui/code";
+import { groupDigits } from "../ui/code";
 import { button, h } from "../ui/dom";
 import { text } from "../ui/text.en";
 
@@ -99,6 +100,19 @@ function accountRow(first: AccountView) {
   const copyButton = button(words.copy, copy);
   copyButton.setAttribute("aria-label", words.copyLabel(accountLabel(account)));
 
+  // In a tab, because the popup closes as soon as the user looks something up elsewhere.
+  const edit = button(
+    "",
+    async () => {
+      const page = `account/account.html#${account.id}`;
+      await chrome.tabs.create({ url: chrome.runtime.getURL(page) });
+      window.close();
+    },
+    "edit",
+  );
+  edit.title = words.edit;
+  edit.setAttribute("aria-label", words.editLabel(accountLabel(account)));
+
   const showTime = () => {
     const seconds = Math.max(0, Math.ceil((account.codeEndsAt - Date.now()) / 1000));
     const soon = seconds <= SOON;
@@ -130,6 +144,7 @@ function accountRow(first: AccountView) {
     ),
     h("div", { className: "what" }, code, time),
     copyButton,
+    edit,
   );
   return { id: account.id, element, copy, update, showTime };
 }

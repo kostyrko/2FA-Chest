@@ -373,3 +373,93 @@ test("unexpected device settings fall back to the default", async () => {
   expect(await device.autoLockMinutes()).toBe(30);
   expect(await device.attempts()).toEqual({ wrong: 0, at: 0 });
 });
+
+describe("editing and deleting", () => {
+  const list = async () => (await extension.service.view({})).accounts;
+  let id: string;
+  beforeEach(async () => {
+    await extension.service.setup({ password: PASSWORD });
+    id = await extension.add();
+  });
+
+  test("changes only what was given, and survives locking", async () => {
+    await extension.add();
+    const { service } = extension;
+    await service.editAccount({ id, changes: { name: "renamed", pinned: true } });
+    await service.editAccount({ id, changes: { issuer: "Other Bank" } });
+    await service.lock({});
+    await service.unlock({ password: PASSWORD });
+    expect(await list()).toMatchObject([
+      { id, issuer: "Other Bank", name: "renamed", pinned: true, code: "94287082" },
+      { issuer: "Zebra Bank", name: "tester-one", pinned: false },
+    ]);
+  });
+
+  test("a preview shows the code of new settings and changes nothing", async () => {
+    const changes = { digits: 6 } as const;
+    const preview = await extension.service.previewCode({ id, changes });
+    expect(preview).toEqual({ code: "287082", codeEndsAt: 60_000 });
+    expect((await list())[0]?.code).toBe("94287082");
+    await extension.service.editAccount({ id, changes });
+    expect((await list())[0]?.code).toBe("287082");
+  });
+
+  test("saving without a change uses up no undo copy", async () => {
+    const before = structuredClone(extension.area.data);
+    await extension.service.editAccount({ id, changes: { name: "tester-one" } });
+    expect(extension.area.data).toEqual(before);
+  });
+
+  test("the secret, the id and unknown fields cannot be changed", async () => {
+    const sneaky = { id: "x", secret: "AAAA", spaceId: "x", extra: 1, name: "n" };
+    await extension.service.editAccount({ id, changes: sneaky });
+    expect(await list()).toMatchObject([{ id, name: "n", code: "94287082" }]);
+    expect(JSON.stringify(await list())).not.toContain("extra");
+  });
+
+  test("unusable changes are refused", async () => {
+    const bad = [
+      { issuer: "", name: "" },
+      { periodSeconds: 0 },
+      { digits: 9 },
+      { hash: "MD5" },
+      { pinned: "yes" },
+      null,
+    ];
+    for (const changes of bad) {
+      const request = { id, changes: changes as object };
+      expect(await codeOf(extension.service.editAccount(request))).toBe("invalid");
+      expect(await codeOf(extension.service.previewCode(request))).toBe("invalid");
+    }
+    expect(await list()).toMatchObject([{ name: "tester-one", code: "94287082" }]);
+  });
+
+  test("deleting removes one account, and a deleted one is reported", async () => {
+    const other = await extension.add();
+    const { service } = extension;
+    await service.deleteAccount({ id });
+    expect((await list()).map((account) => account.id)).toEqual([other]);
+    expect(await codeOf(service.deleteAccount({ id }))).toBe("not-found");
+    expect(await codeOf(service.editAccount({ id, changes: { name: "n" } }))).toBe("not-found");
+    expect(await codeOf(service.previewCode({ id, changes: {} }))).toBe("not-found");
+    // The version from before is still there, encrypted, for the undo list.
+    expect(await new SafeStorage(extension.area).undoVersions()).toHaveLength(3);
+  });
+
+  test("a deletion that could not be saved deletes nothing", async () => {
+    extension.area.onWrite = () => {
+      throw new Error("full");
+    };
+    expect(await codeOf(extension.service.deleteAccount({ id }))).toBe("not-saved");
+    extension.area.onWrite = (_, apply) => apply();
+    expect(await list()).toHaveLength(1);
+  });
+
+  test("nothing works while locked", async () => {
+    const { service } = extension;
+    await service.lock({});
+    expect(await codeOf(service.editAccount({ id, changes: {} }))).toBe("locked");
+    expect(await codeOf(service.deleteAccount({ id }))).toBe("locked");
+    expect(await codeOf(service.previewCode({ id, changes: {} }))).toBe("locked");
+  });
+});

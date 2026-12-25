@@ -16,21 +16,6 @@ main {
   padding: 24px;
 }
 
-.panel.locked {
-  align-items: stretch;
-}
-
-.panel .mark {
-  align-self: center;
-  width: 72px;
-  height: 72px;
-}
-
-.panel.locked h1 {
-  margin-bottom: 12px;
-  text-align: center;
-}
-
 header {
   padding: 10px 12px 10px 16px;
   border-bottom: 1px solid var(--divider);
@@ -94,19 +79,6 @@ header {
   align-items: flex-end;
 }
 
-.code {
-  font-size: 20px;
-  line-height: 24px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.code.large {
-  font-size: 32px;
-  line-height: 40px;
-}
-
 .time {
   color: var(--text-secondary);
   font-variant-numeric: tabular-nums;
@@ -119,6 +91,23 @@ header {
 .accounts button {
   min-width: 76px;
   padding: 0 8px;
+}
+
+.accounts button.edit {
+  min-width: 32px;
+  padding: 0;
+  border-color: transparent;
+  background: none;
+}
+
+.edit::before {
+  display: block;
+  width: 16px;
+  height: 16px;
+  margin: auto;
+  background: var(--text-secondary);
+  mask: url("../ui/edit.svg") center / contain;
+  content: "";
 }
 
 footer {
@@ -139,10 +128,4 @@ footer {
 
 .add .error:empty {
   min-height: 0;
-}
-
-summary {
-  padding: 4px 0;
-  color: var(--action);
-  cursor: pointer;
 }
