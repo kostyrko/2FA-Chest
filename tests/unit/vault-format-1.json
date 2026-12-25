@@ -1,0 +1,20 @@
+{
+  "header": {
+    "format": "2fa-chest-vault",
+    "version": 1,
+    "lock": {
+      "type": "argon2id",
+      "memoryKiB": 19456,
+      "passes": 2,
+      "lanes": 1,
+      "salt": "6yh1ZIxus/3zS7fOiZg2rA==",
+      "nonce": "DDQ24C7Fg+hyjYPk",
+      "lockedKey": "yrszvaE8wLL5CuCdQkvVV6ghQfNDNYx/cqi3spgzpWzznCI6cOLt3eNqZLG6+Cyo"
+    },
+    "checksum": "P/QH66cIW84+bIGWL9adXmxP8WUyS/SVQdW2+i48PFc="
+  },
+  "record": {
+    "nonce": "9u3r1UDIsnVBh7pl",
+    "data": "iEpQ9ZEzMY9TiJiVvjxuEwzOIRV2UOWqdvbX6spuaYKyfCyKDnvsjtLpFXGi/ewUTbq0xYydHknwrwCXmZdl7ilIvhVh"
+  }
+}
