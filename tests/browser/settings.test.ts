@@ -3,9 +3,6 @@ import { newRecoveryKey } from "../../src/core/recovery-key";
 import { PASSWORD } from "../support/vault";
 import { expect, test } from "./extension";
 
-// Each test runs the slow password step many times, which takes long on a busy machine.
-test.describe.configure({ timeout: 45_000 });
-
 /** Creates a vault with a recovery key, and opens Settings from the popup. */
 async function openSettings(context: BrowserContext, extensionId: string) {
   const popup = await context.newPage();
