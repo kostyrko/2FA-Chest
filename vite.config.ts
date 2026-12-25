@@ -1,0 +1,32 @@
+import { resolve } from "node:path";
+import { defineConfig } from "vite";
+
+const src = (path: string) => resolve(import.meta.dirname, "src", path);
+
+export default defineConfig({
+  root: "src",
+  publicDir: "../public",
+  // Relative paths, because the extension's address differs per installation.
+  base: "./",
+  build: {
+    outDir: "../dist",
+    emptyOutDir: true,
+    target: "chrome150",
+    // Readable output lets people compare a store build with the source.
+    minify: false,
+    // Vite's preload helper would add code the extension doesn't need.
+    modulePreload: false,
+    rollupOptions: {
+      input: {
+        popup: src("popup/popup.html"),
+        keeper: src("keeper/keeper.html"),
+        background: src("background/index.ts"),
+      },
+      output: {
+        entryFileNames: "[name].js",
+        chunkFileNames: "chunks/[name].js",
+        assetFileNames: "assets/[name][extname]",
+      },
+    },
+  },
+});
