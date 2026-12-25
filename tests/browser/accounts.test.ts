@@ -1,4 +1,5 @@
 import type { BrowserContext, Page } from "@playwright/test";
+import decodeQR from "qr/decode.js";
 import { fromBase64 } from "../../src/core/bytes";
 import { totp } from "../../src/core/otp";
 import { newAccount, PASSWORD } from "../support/vault";
@@ -260,4 +261,60 @@ test("counter-based codes come one at a time, in the list and on the lid", async
   await popup.getByRole("button", { name: "New code for Bank" }).click();
   await expect(popup.locator(".pinned .code")).toHaveText("969 429");
   await expect(popup.getByRole("button", { name: "Copy code for Bank" })).toBeVisible();
+});
+
+/** Paints the code as a picture and reads it, as another app's camera would. */
+async function readQr(page: Page): Promise<string> {
+  const code = page.getByRole("img", { name: "QR code with the secret" });
+  const modules = Number((await code.getAttribute("viewBox"))?.split(" ")[2]);
+  const shapes = (await code.locator("path").getAttribute("d")) ?? "";
+  const scale = 6;
+  const size = modules * scale;
+  const data = new Uint8Array(size * size * 4).fill(255);
+  for (const [, x, y] of shapes.matchAll(/M(\d+) (\d+)/g)) {
+    for (let pixel = 0; pixel < scale * scale; pixel++) {
+      const row = Number(y) * scale + Math.floor(pixel / scale);
+      const start = (row * size + Number(x) * scale + (pixel % scale)) * 4;
+      data.fill(0, start, start + 3);
+    }
+  }
+  return decodeQR({ width: size, height: size, data });
+}
+
+test("show the secret after the password, and hide it again", async ({ context, extensionId }) => {
+  const page = await openPopup(context, extensionId);
+  await addByLink(page, link("GitHub:mikolaj"));
+  const editor = await openEditor(context, page, "GitHub, mikolaj");
+  await editor.clock.install();
+  await editor.reload();
+  await editor.getByLabel("Account name").fill("half typed");
+
+  const secret = editor.getByText(SECRET);
+  const givePassword = async (password: string) => {
+    await editor.getByLabel("Your password now").fill(password);
+    await editor.getByRole("button", { name: "Show", exact: true }).click();
+  };
+  await editor.getByRole("button", { name: "Show secret or QR code" }).click();
+  await givePassword("not the password");
+  await expect(editor.getByText("That password didn't work.")).toBeVisible();
+  await givePassword(PASSWORD);
+  await expect(secret).toBeVisible();
+  expect(await readQr(editor)).toBe(
+    `otpauth://totp/GitHub:mikolaj?secret=${SECRET.replaceAll(" ", "")}&issuer=GitHub&algorithm=SHA1&digits=6&period=30`,
+  );
+
+  await editor.clock.runFor(31_000);
+  await expect(secret).toHaveCount(0);
+  await expect(editor.getByLabel("Account name")).toHaveValue("half typed");
+
+  await editor.getByRole("button", { name: "Show secret or QR code" }).click();
+  await givePassword(PASSWORD);
+  await expect(secret).toBeVisible();
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  await popup.getByRole("button", { name: "Lock" }).click();
+  await expect(editor.getByRole("heading", { name: "2FA Chest is locked" })).toBeVisible();
+  await expect(secret).toHaveCount(0);
+  await editor.clock.runFor(31_000);
+  await expect(editor.getByRole("heading", { name: "2FA Chest is locked" })).toBeVisible();
 });

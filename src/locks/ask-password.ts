@@ -5,7 +5,7 @@ import { button, field, h } from "../ui/dom";
 import { showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
 
-const words = text.settings.ask;
+const words = text.ask;
 
 export interface PasswordQuestion {
   title: string;

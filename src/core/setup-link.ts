@@ -1,6 +1,6 @@
 import type { NewAccount } from "./account";
-import { decodeBase32 } from "./base32";
-import { toBase64 } from "./bytes";
+import { decodeBase32, encodeBase32 } from "./base32";
+import { fromBase64, toBase64 } from "./bytes";
 import type { OtpDigits, OtpHash } from "./otp";
 
 export type LinkProblem =
@@ -72,6 +72,22 @@ export function readSetupLink(link: string): Omit<NewAccount, "spaceId"> {
     digits: digits as OtpDigits,
     ...pace,
   };
+}
+
+/** The link that `readSetupLink` reads. All settings are spelled out, even the usual ones. */
+export function makeSetupLink(account: Omit<NewAccount, "spaceId">): string {
+  const { type, issuer, name, secret, hash, digits, periodSeconds, counter } = account;
+  const label = (issuer ? [issuer, name] : [name]).map(encodeURIComponent).join(":");
+  const settings = [
+    ["secret", encodeBase32(fromBase64(secret))],
+    ...(issuer ? [["issuer", issuer]] : []),
+    ["algorithm", hash.replace("-", "")],
+    ["digits", digits],
+    type === "hotp" ? ["counter", counter] : ["period", periodSeconds],
+  ];
+  // Not `URLSearchParams`, because it writes a space as "+", which some apps show as it is.
+  const query = settings.map(([key, value]) => `${key}=${encodeURIComponent(String(value))}`);
+  return `otpauth://${type}/${label}?${query.join("&")}`;
 }
 
 function readPeriod(settings: Map<string, string>): { periodSeconds: number } {

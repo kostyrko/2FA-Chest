@@ -8,6 +8,7 @@ import { button, field, h } from "../ui/dom";
 import { pageFrame } from "../ui/steps";
 import { text } from "../ui/text.en";
 import { runVaultPage, show } from "../ui/vault-page";
+import { showSecret } from "./secret";
 
 const words = text.account;
 document.title = words.title;
@@ -135,20 +136,28 @@ function showEditor(saved: AccountView): void {
     save.disabled = false;
   });
 
-  showPage(
+  const page = pageFrame(
+    words.title,
+    "",
     form,
     h(
       "div",
-      { className: "end" },
+      { className: "end row" },
+      // What the user has typed so far is still there afterwards.
+      button(text.secret.show, () => showSecret(saved, open)),
       button(words.delete, () => confirmDelete(saved), "danger"),
     ),
   );
-  issuerInput.focus();
-  void showCode();
-  const timer = setInterval(() => {
-    if (!code.isConnected) clearInterval(timer);
-    else if (codeEndsAt <= Date.now()) void showCode();
-  }, 250);
+  const open = () => {
+    show(...page);
+    issuerInput.focus();
+    void showCode();
+    const timer = setInterval(() => {
+      if (!code.isConnected) clearInterval(timer);
+      else if (codeEndsAt <= Date.now()) void showCode();
+    }, 250);
+  };
+  open();
 }
 
 function confirmDelete(account: AccountView): void {

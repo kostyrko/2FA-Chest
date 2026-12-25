@@ -27,6 +27,13 @@ export interface VaultView {
   accounts: AccountView[];
 }
 
+export interface SecretView {
+  /** Base32, as sites show it. */
+  secret: string;
+  /** The content of the QR code. */
+  link: string;
+}
+
 export interface AddRequest {
   account: NewAccount;
   /** Set after the user was told that this secret is already in the vault. */
@@ -104,6 +111,8 @@ export interface PageCommands {
   touch: { request: object; reply: null };
   view: { request: object; reply: VaultView };
   addAccount: { request: AddRequest; reply: AddReply };
+  /** The only command that hands out a secret. It always needs the password. */
+  showSecret: { request: { id: string; password: string }; reply: SecretView };
   /** Moves a counter-based account on by one. The vault then shows the new code. */
   newCode: { request: { id: string }; reply: null };
   /** The code that a time-based account would show after these changes. Nothing is changed. */
@@ -146,6 +155,7 @@ export interface KeeperCommands {
     reply: null;
   };
   checkPassword: { request: { password: string; header: unknown }; reply: null };
+  showSecret: { request: { id: string; password: string; header: unknown }; reply: SecretView };
   /** Returns the header with the new locks for saving. The vault stays open. */
   changeLocks: {
     request: ChangeLocksRequest & StoredRecords & { header: unknown };

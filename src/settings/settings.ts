@@ -1,4 +1,5 @@
 import { newRecoveryKey } from "../core/recovery-key";
+import { askPassword, messageFor } from "../locks/ask-password";
 import { choosePassword } from "../locks/choose-password";
 import { showRecoveryKey } from "../locks/show-recovery-key";
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
@@ -8,7 +9,6 @@ import { button, h } from "../ui/dom";
 import { pageFrame, showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
 import { runVaultPage, show } from "../ui/vault-page";
-import { askPassword, messageFor } from "./ask-password";
 
 const words = text.settings;
 document.title = words.title;
@@ -142,7 +142,7 @@ function savePassword(
   const stored = h("input", { type: "checkbox" });
   const problem = h("p", { className: "error" });
   problem.setAttribute("role", "alert");
-  const back = button(words.ask.back, onBack);
+  const back = button(text.ask.back, onBack);
   const save = button(
     words.password.confirm,
     async () => {

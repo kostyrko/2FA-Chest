@@ -6,9 +6,11 @@ import {
   InvalidInputError,
   type VaultData,
 } from "../core/account";
+import { encodeBase32 } from "../core/base32";
 import { type Bytes, fromBase64 } from "../core/bytes";
 import { hotp, nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
+import { makeSetupLink } from "../core/setup-link";
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
 import type {
@@ -78,7 +80,10 @@ export interface KeeperOptions {
   cost?: PasswordCost;
 }
 
-/** Holds the vault key while unlocked. Neither the key nor a secret is ever in an answer. */
+/**
+ * Holds the vault key while unlocked. The key is never in an answer. A secret is in one only
+ * for `showSecret`, which checks the password here again and gives out a single account.
+ */
 export class VaultKeeper implements Handlers<KeeperCommands> {
   readonly #options: Required<Omit<KeeperOptions, "cost">> & Pick<KeeperOptions, "cost">;
   #unlocked: Unlocked | undefined;
@@ -149,6 +154,21 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     this.#use();
     await unlockVaultKey(header, { password }, this.#options.argon2id);
     return null;
+  };
+
+  showSecret: Handlers<KeeperCommands>["showSecret"] = async ({ id, password, header }) => {
+    this.#use();
+    await unlockVaultKey(header, { password }, this.#options.argon2id);
+    const { vault, counters } = this.#required();
+    const account = find(vault.data, id);
+    const counter = counters.next[id];
+    if (account.type === "hotp" && counter === undefined) {
+      throw new DamagedDataError("The counter is missing");
+    }
+    return {
+      secret: encodeBase32(fromBase64(account.secret)),
+      link: makeSetupLink({ ...account, ...(counter === undefined ? {} : { counter }) }),
+    };
   };
 
   changeLocks: Handlers<KeeperCommands>["changeLocks"] = async (request) => {
