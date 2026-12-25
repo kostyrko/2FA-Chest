@@ -10,10 +10,10 @@ While the vault is unlocked, its key is kept in memory by one hidden page (Chrom
 
 Two runs of 62 minutes each in Chromium 159 on Linux, without a debugger attached, because that would keep the service worker alive:
 
-| Run                          | Result                                                                                    |
-| ---------------------------- | ----------------------------------------------------------------------------------------- |
-| A check every 2 minutes      | 31 checks passed. The service worker was started 32 times, and the page was never replaced. |
-| One check, after 61 minutes  | Passed. The same page still held the key, although nothing had used it.                   |
+| Run                         | Result                                                                                      |
+| --------------------------- | ------------------------------------------------------------------------------------------- |
+| A check every 2 minutes     | 31 checks passed. The service worker was started 32 times, and the page was never replaced. |
+| One check, after 61 minutes | Passed. The same page still held the key, although nothing had used it.                     |
 
 Each check decrypted a sample with the key and confirmed that the key cannot be exported. Run it again with `npm run trial:keeper -- 62 2`.
 
