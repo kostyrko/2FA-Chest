@@ -1,15 +1,19 @@
 import { argon2id as nobleArgon2id } from "@noble/hashes/argon2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { expect, test } from "vitest";
+import { randomBytes } from "../../src/core/bytes";
+import { RECOVERY_KEY_BYTES } from "../../src/core/recovery-key";
 import {
-  changePassword,
+  changeLocks,
   createVaultKey,
   DamagedDataError,
   decryptRecord,
   encryptRecord,
+  hasRecoveryKey,
   isSafeCost,
   unlockVaultKey,
   WrongPasswordError,
+  WrongRecoveryKeyError,
 } from "../../src/vault/encryption";
 import { argon2id, QUICK_COST as cost, PASSWORD as password } from "../support/vault";
 import format1 from "./vault-format-1.json";
@@ -35,21 +39,21 @@ test("the password opens the vault, and a wrong one does not", async () => {
   const { header, key } = await createVaultKey(password, argon2id, cost);
   const sealed = await encryptRecord(key, "vault", 7, content);
 
-  const reopened = await unlockVaultKey(header, password, argon2id);
+  const reopened = await unlockVaultKey(header, { password }, argon2id);
   expect(await decryptRecord(reopened, "vault", 7, sealed)).toEqual(content);
-  await expect(unlockVaultKey(header, `${password} `, argon2id)).rejects.toThrow(
+  await expect(unlockVaultKey(header, { password: `${password} ` }, argon2id)).rejects.toThrow(
     WrongPasswordError,
   );
 });
 
 test("a password typed with separate accents opens the same vault", async () => {
   const { header } = await createVaultKey("zażółć gęślą jaźń".normalize("NFC"), argon2id, cost);
-  await unlockVaultKey(header, "zażółć gęślą jaźń".normalize("NFD"), argon2id);
+  await unlockVaultKey(header, { password: "zażółć gęślą jaźń".normalize("NFD") }, argon2id);
 });
 
 test("the browser does not give out the vault key", async () => {
   const { header, key } = await createVaultKey(password, argon2id, cost);
-  for (const each of [key, await unlockVaultKey(header, password, argon2id)]) {
+  for (const each of [key, await unlockVaultKey(header, { password }, argon2id)]) {
     expect(each.extractable).toBe(false);
     await expect(crypto.subtle.exportKey("raw", each)).rejects.toThrow();
   }
@@ -91,21 +95,22 @@ test("a damaged header is not mistaken for a wrong password", async () => {
     { ...header, lock: { ...lock, passes: 3 } },
   ];
   for (const each of damaged) {
-    await expect(unlockVaultKey(each, password, argon2id)).rejects.toThrow(DamagedDataError);
+    await expect(unlockVaultKey(each, { password }, argon2id)).rejects.toThrow(DamagedDataError);
   }
 });
 
 test("a new password opens the same data, and the old one stops working", async () => {
   const { header, key } = await createVaultKey(password, argon2id, cost);
   const sealed = await encryptRecord(key, "vault", 1, content);
-  await expect(changePassword(header, "wrong", "new password", argon2id)).rejects.toThrow(
-    WrongPasswordError,
-  );
+  await expect(
+    changeLocks(header, { password: "wrong" }, { password: "new password" }, argon2id),
+  ).rejects.toThrow(WrongPasswordError);
 
-  const changed = await changePassword(header, password, "new password", argon2id);
-  const reopened = await unlockVaultKey(changed, "new password", argon2id);
+  const next = { password: "new password" };
+  const { header: changed } = await changeLocks(header, { password }, next, argon2id);
+  const reopened = await unlockVaultKey(changed, { password: "new password" }, argon2id);
   expect(await decryptRecord(reopened, "vault", 1, sealed)).toEqual(content);
-  await expect(unlockVaultKey(changed, password, argon2id)).rejects.toThrow(WrongPasswordError);
+  await expect(unlockVaultKey(changed, { password }, argon2id)).rejects.toThrow(WrongPasswordError);
 });
 
 test("settings that are too weak or too heavy are refused", async () => {
@@ -126,8 +131,41 @@ test("settings that are too weak or too heavy are refused", async () => {
 });
 
 test("a vault written earlier in format 1 still opens", async () => {
-  const key = await unlockVaultKey(format1.header, password, argon2id);
+  const key = await unlockVaultKey(format1.header, { password }, argon2id);
   expect(await decryptRecord(key, "vault", 7, format1.record)).toEqual({
     note: "Written by the first version of the format",
   });
+});
+
+test("the recovery key opens the same vault, and changing the password keeps it", async () => {
+  const recoveryKey = randomBytes(RECOVERY_KEY_BYTES);
+  const { header, key } = await createVaultKey(password, argon2id, cost, recoveryKey);
+  const sealed = await encryptRecord(key, "vault", 1, content);
+  const next = { password: "new password" };
+  const { header: changed } = await changeLocks(header, { password }, next, argon2id);
+  for (const each of [header, changed]) {
+    const reopened = await unlockVaultKey(each, { recoveryKey }, argon2id);
+    expect(reopened.extractable).toBe(false);
+    expect(await decryptRecord(reopened, "vault", 1, sealed)).toEqual(content);
+  }
+  const other = { recoveryKey: randomBytes(RECOVERY_KEY_BYTES) };
+  await expect(unlockVaultKey(header, other, argon2id)).rejects.toThrow(WrongRecoveryKeyError);
+
+  const off = await changeLocks(header, { password }, { recoveryKey: null }, argon2id);
+  expect(hasRecoveryKey(off.header)).toBe(false);
+  await expect(unlockVaultKey(off.header, { recoveryKey }, argon2id)).rejects.toThrow(
+    WrongRecoveryKeyError,
+  );
+  await unlockVaultKey(off.header, { password }, argon2id);
+});
+
+test("a damaged or removed recovery lock is noticed", async () => {
+  const recoveryKey = randomBytes(RECOVERY_KEY_BYTES);
+  const { header } = await createVaultKey(password, argon2id, cost, recoveryKey);
+  const { recovery, ...without } = header;
+  const lockedKey = altered(recovery?.lockedKey ?? "");
+  for (const each of [without, { ...header, recovery: { ...recovery, lockedKey } }]) {
+    await expect(unlockVaultKey(each, { recoveryKey }, argon2id)).rejects.toThrow(DamagedDataError);
+    await expect(unlockVaultKey(each, { password }, argon2id)).rejects.toThrow(DamagedDataError);
+  }
 });

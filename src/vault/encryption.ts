@@ -33,10 +33,20 @@ export interface PasswordLock extends PasswordCost {
   lockedKey: string;
 }
 
+/** The same vault key, locked by the recovery key. */
+export interface RecoveryLock {
+  type: "recovery-key";
+  salt: string;
+  nonce: string;
+  lockedKey: string;
+}
+
 export interface VaultHeader {
   format: "2fa-chest-vault";
   version: 1;
   lock: PasswordLock;
+  /** Missing if the user chose to have no recovery key. */
+  recovery?: RecoveryLock;
   /** Tells a damaged header from a wrong password. It protects nothing. */
   checksum: string;
 }
@@ -44,6 +54,11 @@ export interface VaultHeader {
 /** The password is wrong. */
 export class WrongPasswordError extends Error {
   override name = "WrongPasswordError";
+}
+
+/** The recovery key is not the one for this vault. */
+export class WrongRecoveryKeyError extends Error {
+  override name = "WrongRecoveryKeyError";
 }
 
 /** Stored data was changed or cut short, so it must not be used or replaced. */
@@ -96,6 +111,8 @@ const lockContext = (cost: PasswordCost, salt: string) =>
       salt,
     ]),
   );
+const recoveryContext = (salt: string) =>
+  utf8(JSON.stringify(["2fa-chest-recovery-lock", 1, salt]));
 const recordContext = (name: string, version: number) =>
   utf8(JSON.stringify(["2fa-chest-record", 1, name, version]));
 
@@ -116,9 +133,25 @@ async function passwordKey(
   }
 }
 
-async function checksum(lock: PasswordLock): Promise<string> {
+/** Needs no slow calculation, because nobody can try out 160 random bits. */
+async function recoveryLockKey(recoveryKey: Bytes, salt: Bytes): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey("raw", recoveryKey, "HKDF", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "HKDF", hash: "SHA-256", salt, info: utf8("2fa-chest-recovery-lock-1") },
+    material,
+    { name: "AES-GCM", length: 256 },
+    false,
+    ["encrypt", "decrypt"],
+  );
+}
+
+async function checksum(lock: PasswordLock, recovery?: RecoveryLock): Promise<string> {
   const { type, memoryKiB, passes, lanes, salt, nonce, lockedKey } = lock;
-  const text = JSON.stringify([type, memoryKiB, passes, lanes, salt, nonce, lockedKey]);
+  const parts: unknown[] = [type, memoryKiB, passes, lanes, salt, nonce, lockedKey];
+  if (recovery) {
+    parts.push([recovery.type, recovery.salt, recovery.nonce, recovery.lockedKey]);
+  }
+  const text = JSON.stringify(parts);
   return toBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(text))));
 }
 
@@ -127,23 +160,32 @@ async function lockWithPassword(
   password: string,
   cost: PasswordCost,
   argon2id: Argon2id,
-): Promise<VaultHeader> {
+): Promise<PasswordLock> {
   if (!isSafeCost(cost)) throw new RangeError("Unsafe Argon2id settings");
   const saltBytes = randomBytes(SALT_BYTES);
   const salt = toBase64(saltBytes);
   const key = await passwordKey(password, saltBytes, cost, argon2id);
   const { nonce, data } = await encrypt(key, vaultKey, lockContext(cost, salt));
   const { memoryKiB, passes, lanes } = cost;
-  const lock: PasswordLock = {
-    type: "argon2id",
-    memoryKiB,
-    passes,
-    lanes,
-    salt,
-    nonce,
-    lockedKey: data,
+  return { type: "argon2id", memoryKiB, passes, lanes, salt, nonce, lockedKey: data };
+}
+
+async function lockWithRecoveryKey(vaultKey: Bytes, recoveryKey: Bytes): Promise<RecoveryLock> {
+  const saltBytes = randomBytes(SALT_BYTES);
+  const salt = toBase64(saltBytes);
+  const key = await recoveryLockKey(recoveryKey, saltBytes);
+  const { nonce, data } = await encrypt(key, vaultKey, recoveryContext(salt));
+  return { type: "recovery-key", salt, nonce, lockedKey: data };
+}
+
+async function makeHeader(lock: PasswordLock, recovery?: RecoveryLock): Promise<VaultHeader> {
+  return {
+    format: "2fa-chest-vault",
+    version: 1,
+    lock,
+    ...(recovery ? { recovery } : {}),
+    checksum: await checksum(lock, recovery),
   };
-  return { format: "2fa-chest-vault", version: 1, lock, checksum: await checksum(lock) };
 }
 
 async function readHeader(value: unknown): Promise<VaultHeader> {
@@ -153,7 +195,8 @@ async function readHeader(value: unknown): Promise<VaultHeader> {
     header?.format !== "2fa-chest-vault" ||
     header.version !== 1 ||
     lock?.type !== "argon2id" ||
-    header.checksum !== (await checksum(lock)) ||
+    (header.recovery && header.recovery.type !== "recovery-key") ||
+    header.checksum !== (await checksum(lock, header.recovery)) ||
     !isSafeCost(lock)
   ) {
     throw new DamagedDataError("The vault's header is damaged or of an unknown kind");
@@ -161,32 +204,48 @@ async function readHeader(value: unknown): Promise<VaultHeader> {
   return header;
 }
 
+/** What opens the vault: the password, or the recovery key if there is one. */
+export type Opener = { password: string } | { recoveryKey: Bytes };
+
 /** Callers must overwrite the returned bytes as soon as they have used them. */
 async function openVaultKey(
-  header: unknown,
-  password: string,
+  header: VaultHeader,
+  opener: Opener,
   argon2id: Argon2id,
-): Promise<{ bytes: Bytes; cost: PasswordCost }> {
-  const { lock } = await readHeader(header);
-  const key = await passwordKey(password, fromBase64(lock.salt), lock, argon2id);
+): Promise<Bytes> {
+  if ("password" in opener) {
+    const { lock } = header;
+    const key = await passwordKey(opener.password, fromBase64(lock.salt), lock, argon2id);
+    try {
+      const sealed = { nonce: lock.nonce, data: lock.lockedKey };
+      return await decrypt(key, sealed, lockContext(lock, lock.salt));
+    } catch {
+      throw new WrongPasswordError("The password does not open this vault");
+    }
+  }
+  const { recovery } = header;
+  if (!recovery) throw new WrongRecoveryKeyError("This vault has no recovery key");
+  const key = await recoveryLockKey(opener.recoveryKey, fromBase64(recovery.salt));
   try {
-    const sealed = { nonce: lock.nonce, data: lock.lockedKey };
-    return { bytes: await decrypt(key, sealed, lockContext(lock, lock.salt)), cost: lock };
+    const sealed = { nonce: recovery.nonce, data: recovery.lockedKey };
+    return await decrypt(key, sealed, recoveryContext(recovery.salt));
   } catch {
-    throw new WrongPasswordError("The password does not open this vault");
+    throw new WrongRecoveryKeyError("The recovery key does not open this vault");
   }
 }
 
-/** Makes a new random vault key and locks it with the password. */
+/** Makes a new random vault key and locks it with the password, and the recovery key if given. */
 export async function createVaultKey(
   password: string,
   argon2id: Argon2id,
   cost: PasswordCost = DEFAULT_COST,
+  recoveryKey?: Bytes,
 ): Promise<{ header: VaultHeader; key: CryptoKey }> {
   const bytes = randomBytes(KEY_BYTES);
   try {
-    const header = await lockWithPassword(bytes, password, cost, argon2id);
-    return { header, key: await importKey(bytes) };
+    const lock = await lockWithPassword(bytes, password, cost, argon2id);
+    const recovery = recoveryKey && (await lockWithRecoveryKey(bytes, recoveryKey));
+    return { header: await makeHeader(lock, recovery), key: await importKey(bytes) };
   } finally {
     bytes.fill(0);
   }
@@ -194,10 +253,10 @@ export async function createVaultKey(
 
 export async function unlockVaultKey(
   header: unknown,
-  password: string,
+  opener: Opener,
   argon2id: Argon2id,
 ): Promise<CryptoKey> {
-  const { bytes } = await openVaultKey(header, password, argon2id);
+  const bytes = await openVaultKey(await readHeader(header), opener, argon2id);
   try {
     return await importKey(bytes);
   } finally {
@@ -205,21 +264,44 @@ export async function unlockVaultKey(
   }
 }
 
-/** Only the lock changes. Everything encrypted with the vault key stays as it is. */
-export async function changePassword(
-  header: unknown,
-  oldPassword: string,
-  newPassword: string,
+export interface NewLocks {
+  password?: string;
+  /** `null` leaves the vault without a recovery key. */
+  recoveryKey?: Bytes | null;
+}
+
+/**
+ * Replaces the locks that are given and keeps the others. Everything encrypted with the
+ * vault key stays as it is, so there is no moment with half converted accounts.
+ */
+export async function changeLocks(
+  value: unknown,
+  opener: Opener,
+  { password, recoveryKey }: NewLocks,
   argon2id: Argon2id,
-  cost?: PasswordCost,
-): Promise<VaultHeader> {
-  const opened = await openVaultKey(header, oldPassword, argon2id);
+): Promise<{ header: VaultHeader; key: CryptoKey }> {
+  const before = await readHeader(value);
+  const bytes = await openVaultKey(before, opener, argon2id);
   try {
-    return await lockWithPassword(opened.bytes, newPassword, cost ?? opened.cost, argon2id);
+    const lock =
+      password === undefined
+        ? before.lock
+        : await lockWithPassword(bytes, password, before.lock, argon2id);
+    const recovery =
+      recoveryKey === undefined
+        ? before.recovery
+        : recoveryKey === null
+          ? undefined
+          : await lockWithRecoveryKey(bytes, recoveryKey);
+    return { header: await makeHeader(lock, recovery), key: await importKey(bytes) };
   } finally {
-    opened.bytes.fill(0);
+    bytes.fill(0);
   }
 }
+
+/** Only says whether there is one. A damaged header is reported when it is opened. */
+export const hasRecoveryKey = (header: unknown): boolean =>
+  (header as VaultHeader | null)?.recovery !== undefined;
 
 /** The name and version are bound to the data, so one record cannot stand in for another. */
 export function encryptRecord(

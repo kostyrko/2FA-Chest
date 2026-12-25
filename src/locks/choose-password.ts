@@ -1,0 +1,90 @@
+import { button, field, h } from "../ui/dom";
+import { showStep } from "../ui/steps";
+import { text } from "../ui/text.en";
+import { suggestPassphrase } from "./passphrase";
+
+const own = text.password;
+
+export interface PasswordStep {
+  /** Shown above the choice, such as the number of the step. */
+  intro: () => Node[];
+  /** `goBack` returns to this choice as it was left. */
+  onChosen: (password: string, goBack: () => void) => void;
+}
+
+/** Offers a random passphrase, or lets the user type a password that is hard to guess. */
+export function choosePassword(step: PasswordStep, suggestion = suggestPassphrase()): void {
+  const phrase = h("p", { className: "passphrase" }, suggestion);
+  const copy = button(own.copy, async () => {
+    await navigator.clipboard.writeText(phrase.textContent ?? "");
+    copy.textContent = own.copied;
+  });
+  const another = button(own.another, () => {
+    phrase.textContent = suggestPassphrase();
+    copy.textContent = own.copy;
+  });
+  const next = button(
+    own.next,
+    () => {
+      const chosen = phrase.textContent ?? "";
+      step.onChosen(chosen, () => choosePassword(step, chosen));
+    },
+    "primary",
+  );
+  showStep(
+    own.title,
+    ...step.intro(),
+    h("p", {}, own.intro),
+    h("p", { className: "quiet" }, own.suggested),
+    phrase,
+    h(
+      "div",
+      { className: "row" },
+      copy,
+      another,
+      button(own.useOwn, () => typePassword(step), "link"),
+    ),
+    h("div", {}, next),
+  );
+}
+
+function typePassword(step: PasswordStep): void {
+  const first = h("input", { type: "password", autocomplete: "new-password" });
+  const second = h("input", { type: "password", autocomplete: "new-password" });
+  const password = field(own.own, first);
+  const repeated = field(own.repeat, second);
+  const reveal = h("input", { type: "checkbox" });
+  reveal.addEventListener("change", () => {
+    first.type = second.type = reveal.checked ? "text" : "password";
+  });
+  const next = h("button", { type: "submit", className: "primary" }, own.next);
+  const form = h(
+    "form",
+    {},
+    password.box,
+    repeated.box,
+    h("label", { className: "check" }, reveal, own.show),
+    h(
+      "div",
+      { className: "row" },
+      next,
+      button(own.useSuggested, () => choosePassword(step), "link"),
+    ),
+  );
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    // Loaded only now, because its word lists are large.
+    const { judgePassword } = await import("./strength");
+    const verdict = judgePassword(first.value);
+    const same = first.value === second.value;
+    password.say(
+      verdict === "too-short" ? own.tooShort : verdict === "too-easy" ? own.tooEasy : "",
+    );
+    repeated.say(verdict === "good" && !same ? own.different : "");
+    if (verdict !== "good") first.focus();
+    else if (!same) second.focus();
+    else step.onChosen(first.value, () => typePassword(step));
+  });
+  showStep(own.title, ...step.intro(), h("p", {}, own.intro), form);
+  first.focus();
+}

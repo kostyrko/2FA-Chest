@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DeviceSettings } from "../../src/background/device-settings";
 import { type AskKeeper, VaultService, waitAfter } from "../../src/background/vault-service";
+import { newRecoveryKey } from "../../src/core/recovery-key";
 import { VaultKeeper } from "../../src/keeper/vault-keeper";
 import { CommandError, errorCode } from "../../src/shared/errors";
 import { SafeStorage } from "../../src/vault/safe-storage";
@@ -335,17 +336,20 @@ describe("wrong passwords", () => {
     for (let attempt = 0; attempt < 3; attempt++) expect(await wrong()).toBe("wrong-password");
 
     extension.service = extension.newService();
-    expect(await extension.service.state({})).toEqual({ vault: "locked", waitUntil: 1_005_000 });
+    expect(await extension.service.state({})).toMatchObject({
+      vault: "locked",
+      waitUntil: 1_005_000,
+    });
     expect(await codeOf(extension.service.unlock({ password: PASSWORD }))).toBe("wait");
 
     // Setting the clock back must not lock the user out for longer than the wait.
     vi.setSystemTime(1000);
-    expect(await extension.service.state({})).toEqual({ vault: "locked", waitUntil: 6000 });
+    expect(await extension.service.state({})).toMatchObject({ vault: "locked", waitUntil: 6000 });
 
     vi.setSystemTime(1_005_000);
     await extension.service.unlock({ password: PASSWORD });
     await extension.service.lock({});
-    expect(await extension.service.state({})).toEqual({ vault: "locked", waitUntil: null });
+    expect(await extension.service.state({})).toMatchObject({ vault: "locked", waitUntil: null });
   });
 
   test("closing the browser during an attempt still counts it", async () => {
@@ -461,5 +465,117 @@ describe("editing and deleting", () => {
     expect(await codeOf(service.editAccount({ id, changes: {} }))).toBe("locked");
     expect(await codeOf(service.deleteAccount({ id }))).toBe("locked");
     expect(await codeOf(service.previewCode({ id, changes: {} }))).toBe("locked");
+  });
+});
+
+describe("the recovery key", () => {
+  const NEW = "another invented password";
+  let key: string;
+  let next: string;
+  beforeEach(async () => {
+    [key, next] = [await newRecoveryKey(), await newRecoveryKey()];
+    await extension.service.setup({ password: PASSWORD, recoveryKey: key });
+    await extension.add();
+    await extension.service.lock({});
+  });
+  const recover = (recoveryKey: string, newRecoveryKey: string) =>
+    extension.service.recover({ recoveryKey, newPassword: NEW, newRecoveryKey });
+
+  test("gets back in, replaces the password and itself, and keeps the accounts", async () => {
+    const { service } = extension;
+    expect(await service.state({})).toMatchObject({ vault: "locked", hasRecoveryKey: true });
+    await recover(key, next);
+    expect(await service.state({})).toMatchObject({ vault: "unlocked", hasRecoveryKey: true });
+    expect((await service.view({})).accounts).toHaveLength(1);
+    // The keeper and storage still agree, so further changes can be saved.
+    await extension.add();
+    await service.lock({});
+
+    expect(await codeOf(service.unlock({ password: PASSWORD }))).toBe("wrong-password");
+    expect(await codeOf(recover(key, await newRecoveryKey()))).toBe("wrong-recovery-key");
+    await service.unlock({ password: NEW });
+    expect((await service.view({})).accounts).toHaveLength(2);
+    await service.lock({});
+    await service.checkRecoveryKey({ recoveryKey: next });
+  });
+
+  test("checking it unlocks and changes nothing", async () => {
+    const before = structuredClone(extension.area.data);
+    await extension.service.checkRecoveryKey({ recoveryKey: key });
+    expect(await codeOf(extension.service.checkRecoveryKey({ recoveryKey: next }))).toBe(
+      "wrong-recovery-key",
+    );
+    expect(await codeOf(extension.service.checkRecoveryKey({ recoveryKey: "x" }))).toBe("invalid");
+    expect(await extension.service.state({})).toMatchObject({ vault: "locked" });
+    expect(extension.area.data).toEqual(before);
+  });
+
+  test("works during the wait after wrong passwords, and ends it", async () => {
+    await extension.device.setAttempts({ wrong: 9, at: Date.now() });
+    expect(await codeOf(extension.service.unlock({ password: PASSWORD }))).toBe("wait");
+    await recover(key, next);
+    await extension.service.lock({});
+    await extension.service.unlock({ password: NEW });
+  });
+
+  test("a recovery that could not be saved leaves the old password and key working", async () => {
+    // Stopping at every write must leave one complete set of locks.
+    for (const failing of [1, 2]) {
+      let writes = 0;
+      extension.area.onWrite = (_, apply) => {
+        if (++writes === failing) throw new Error("full");
+        apply();
+      };
+      expect(await codeOf(recover(key, next))).toBe("not-saved");
+      extension.area.onWrite = (_, apply) => apply();
+      expect(await extension.service.state({})).toMatchObject({ vault: "locked" });
+      await extension.service.checkRecoveryKey({ recoveryKey: key });
+      await extension.service.unlock({ password: PASSWORD });
+      await extension.service.lock({});
+    }
+  });
+
+  test("a browser closed during recovery opens with the old or the new locks", async () => {
+    const start = structuredClone(extension.area.data);
+    const outcomes = [];
+    for (let stopAt = 1; stopAt <= 4; stopAt++) {
+      extension.area.data = structuredClone(start);
+      let writes = 0;
+      extension.area.onWrite = (_, apply) => {
+        if (++writes < stopAt) apply();
+        else throw new Error("closed");
+      };
+      await recover(key, next).catch(() => {});
+      extension.area.onWrite = (_, apply) => apply();
+      await extension.keeper.lock();
+      extension.service = extension.newService();
+      const opens = async (password: string) => {
+        await extension.device.setAttempts({ wrong: 0, at: 0 });
+        return (await codeOf(extension.service.unlock({ password }))) === "no error";
+      };
+      const [old, fresh] = [await opens(PASSWORD), await opens(NEW)];
+      expect(old).not.toBe(fresh);
+      outcomes.push(fresh);
+    }
+    expect(outcomes).toContain(true);
+    expect(outcomes).toContain(false);
+  });
+
+  test("no key is stored or answered, and a vault without one says so", async () => {
+    await recover(key, next);
+    const seen = JSON.stringify([extension.area.data, extension.answers]);
+    for (const secret of [key, next, NEW]) expect(seen).not.toContain(secret);
+
+    extension = new TestExtension();
+    await extension.service.setup({ password: PASSWORD });
+    expect(await extension.service.state({})).toMatchObject({ hasRecoveryKey: false });
+    expect(await codeOf(recover(key, next))).toBe("wrong-recovery-key");
+  });
+
+  test("a weak new password or a mistyped key changes nothing", async () => {
+    const request = { recoveryKey: key, newPassword: "short", newRecoveryKey: next };
+    expect(await codeOf(extension.service.recover(request))).toBe("weak-password");
+    expect(await codeOf(recover(key, "mistyped"))).toBe("invalid");
+    await extension.service.unlock({ password: PASSWORD });
   });
 });
