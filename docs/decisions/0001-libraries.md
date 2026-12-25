@@ -34,7 +34,9 @@ Nine generated 1600 by 1000 screenshots: plain, small, on a dark page, without a
 | `zxing-wasm` 3.1.9 | Read 8, including both of two. Needs a 959 kB WebAssembly file. |
 | `jsqr` 1.4.0       | Read 7. Missed the image with two codes.                        |
 
-None read a code without a white border on a dark page. T-030 must handle that with a clear message. For several codes on one page, `qr` reports where it found a code, so T-030 can cover that area and search again. This still has to be proven there.
+None read a code without a white border on a dark page. The extension says so when it finds nothing, and offers the secret and a copied picture instead. A copied picture gets a white border before reading, because it often shows only the code itself.
+
+For several codes on one page, `qr` reports where it found a code. The extension paints over that area and searches again. The tests do this with four codes on one page.
 
 ## Trade-off
 
