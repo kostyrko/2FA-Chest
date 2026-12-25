@@ -332,6 +332,30 @@ summary {
   text-align: center;
 }
 
+/* With a passkey, the password stands below the lid. */
+.locked.with-passkey .error {
+  margin-bottom: -30px;
+}
+
+.locked.with-passkey > .field {
+  margin: 48px 28px 0;
+  color: var(--text-secondary);
+}
+
+.locked.with-passkey > .secondary {
+  margin: 12px 28px 0;
+}
+
+.locked.with-passkey .field input {
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+}
+
+.locked.with-passkey .field button {
+  color: var(--action);
+}
+
 .locked > .link {
   align-self: center;
   margin: auto 0 12px;

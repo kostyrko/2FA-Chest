@@ -16,6 +16,7 @@ import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
 import type {
   AccountView,
+  ChangeLocksRequest,
   Handlers,
   KeeperCommands,
   SealedName,
@@ -133,6 +134,15 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     return null;
   };
 
+  unlockWithPasskey: Handlers<KeeperCommands>["unlockWithPasskey"] = async (request) => {
+    const { header, autoLockMinutes } = request;
+    const locks = this.#locks;
+    const opener = { passkeySecret: secretFrom(request.secret) };
+    const key = await unlockVaultKey(header, opener, this.#options.argon2id);
+    this.#open(locks, key, autoLockMinutes, await readAll(key, request));
+    return null;
+  };
+
   checkRecoveryKey: Handlers<KeeperCommands>["checkRecoveryKey"] = async (request) => {
     const recoveryKey = await recoveryKeyFrom(request.recoveryKey);
     await unlockVaultKey(request.header, { recoveryKey }, this.#options.argon2id);
@@ -175,7 +185,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   };
 
   changeLocks: Handlers<KeeperCommands>["changeLocks"] = async (request) => {
-    const { password, newPassword, newRecoveryKey, header } = request;
+    const { password, newPassword, newRecoveryKey, newPasskey, header } = request;
     if (newPassword !== undefined && newPassword.length < MIN_PASSWORD_LENGTH) {
       throw new CommandError("weak-password");
     }
@@ -191,6 +201,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
           : {
               recoveryKey: newRecoveryKey === null ? null : await recoveryKeyFrom(newRecoveryKey),
             }),
+        ...(newPasskey === undefined ? {} : { passkey: passkeyFrom(newPasskey) }),
       },
       this.#options.argon2id,
     );
@@ -442,6 +453,30 @@ function withCounter({ counters }: Contents, id: string, next: number): Counters
 /** The setting is stored unencrypted, so the longest time is enforced here as well. */
 const autoLockTime = (minutes: number) =>
   (minutes > 0 ? Math.min(minutes, ...AUTO_LOCK_CHOICES.slice(-1)) : 1) * 60_000;
+
+/** 32 bytes, as every passkey with this ability gives. */
+function secretFrom(base64: string): Bytes {
+  const secret = bytesFrom(base64);
+  if (secret.length !== 32) throw new InvalidInputError("Invalid passkey secret");
+  return secret;
+}
+
+function passkeyFrom(value: NonNullable<ChangeLocksRequest["newPasskey"]> | null) {
+  if (value === null) return null;
+  const { credentialId, question } = value;
+  if (bytesFrom(question).length !== 32) throw new InvalidInputError("Invalid question");
+  const { length } = bytesFrom(credentialId);
+  if (length === 0 || length > 1023) throw new InvalidInputError("Invalid passkey");
+  return { credentialId, question, secret: secretFrom(value.secret) };
+}
+
+function bytesFrom(base64: string): Bytes {
+  try {
+    return fromBase64(base64);
+  } catch {
+    throw new InvalidInputError("Not base64");
+  }
+}
 
 async function recoveryKeyFrom(text: string): Promise<Bytes> {
   const key = await readRecoveryKey(text);

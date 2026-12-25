@@ -1,5 +1,10 @@
 import { InvalidInputError } from "../core/account";
-import { DamagedDataError, WrongPasswordError, WrongRecoveryKeyError } from "../vault/encryption";
+import {
+  DamagedDataError,
+  WrongPasskeyError,
+  WrongPasswordError,
+  WrongRecoveryKeyError,
+} from "../vault/encryption";
 import { NotSavedError } from "../vault/safe-storage";
 import type { ErrorCode } from "./messages";
 
@@ -18,6 +23,7 @@ export function errorCode(error: unknown): ErrorCode {
   if (error instanceof CommandError) return error.code;
   if (error instanceof WrongPasswordError) return "wrong-password";
   if (error instanceof WrongRecoveryKeyError) return "wrong-recovery-key";
+  if (error instanceof WrongPasskeyError) return "wrong-passkey";
   if (error instanceof DamagedDataError) return "damaged";
   if (error instanceof InvalidInputError) return "invalid";
   if (error instanceof NotSavedError) {

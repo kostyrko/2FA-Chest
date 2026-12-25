@@ -14,6 +14,7 @@ import {
   DamagedDataError,
   type Encrypted,
   hasRecoveryKey,
+  passkeyPlace,
   type VaultHeader,
 } from "../vault/encryption";
 import { type Change, COUNTERS, type SafeStorage, UNDOABLE } from "../vault/safe-storage";
@@ -61,7 +62,9 @@ export class VaultService implements Handlers<PageCommands> {
   state: Handlers<PageCommands>["state"] = async () => {
     const autoLockMinutes = await this.#options.device.autoLockMinutes();
     const lastSpace = await this.#options.device.lastSpace();
-    const closed = { waitUntil: null, hasRecoveryKey: false, autoLockMinutes, lastSpace };
+    const isPasswordDue = await this.#options.device.isPasswordDue();
+    const always = { autoLockMinutes, lastSpace, isPasswordDue };
+    const closed = { waitUntil: null, hasRecoveryKey: false, passkey: null, ...always };
     let stored: Stored | undefined;
     try {
       stored = await this.#stored();
@@ -75,8 +78,8 @@ export class VaultService implements Handlers<PageCommands> {
       vault: versions === null ? "locked" : "unlocked",
       waitUntil: await this.#waitUntil(),
       hasRecoveryKey: hasRecoveryKey(stored.header),
-      autoLockMinutes,
-      lastSpace,
+      passkey: passkeyPlace(stored.header),
+      ...always,
     };
   };
 
@@ -89,6 +92,7 @@ export class VaultService implements Handlers<PageCommands> {
         autoLockMinutes: await device.autoLockMinutes(),
       });
       await this.#saveHeader(header, (change) => this.#save(["vault"], [change]));
+      await device.setPasswordUsed();
       return null;
     });
 
@@ -100,6 +104,17 @@ export class VaultService implements Handlers<PageCommands> {
       const autoLockMinutes = await device.autoLockMinutes();
       await this.#tryPassword(() => askKeeper("unlock", { password, ...stored, autoLockMinutes }));
       return null;
+    });
+
+  /** The waits after wrong passwords don't apply, because nobody can guess a passkey. */
+  unlockWithPasskey: Handlers<PageCommands>["unlockWithPasskey"] = ({ secret }) =>
+    this.#inTurn(async () => {
+      const stored = await this.#stored();
+      if (!stored) throw new CommandError("no-vault");
+      const { askKeeper, device } = this.#options;
+      if (await device.isPasswordDue()) throw new CommandError("password-needed");
+      const autoLockMinutes = await device.autoLockMinutes();
+      return askKeeper("unlockWithPasskey", { secret, ...stored, autoLockMinutes });
     });
 
   checkPassword: Handlers<PageCommands>["checkPassword"] = ({ password }) =>
@@ -153,6 +168,7 @@ export class VaultService implements Handlers<PageCommands> {
       const header = await askKeeper("recover", { ...request, ...stored, autoLockMinutes });
       await this.#saveHeader(header, (change) => storage.save([change]));
       await device.setAttempts({ wrong: 0, at: 0 });
+      await device.setPasswordUsed();
       return null;
     });
 
@@ -247,6 +263,7 @@ export class VaultService implements Handlers<PageCommands> {
       throw error;
     }
     await device.setAttempts({ wrong: 0, at: 0 });
+    await device.setPasswordUsed();
     return result;
   }
 

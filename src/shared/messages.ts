@@ -1,7 +1,7 @@
 import type { AccountChanges, NewAccount, Space } from "../core/account";
 import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
 import type { SpaceChange } from "../core/spaces";
-import type { Encrypted, VaultHeader } from "../vault/encryption";
+import type { Encrypted, PasskeyPlace, VaultHeader } from "../vault/encryption";
 
 /** What a page may know about an account. The secret is not among it. */
 export interface AccountView {
@@ -56,6 +56,7 @@ export type ErrorCode =
   | "locked"
   | "wrong-password"
   | "wrong-recovery-key"
+  | "wrong-passkey"
   | "weak-password"
   | "password-needed"
   | "wait"
@@ -74,6 +75,10 @@ export interface StateView {
   /** After wrong passwords: when the next attempt is allowed. Milliseconds since 1970. */
   waitUntil: number | null;
   hasRecoveryKey: boolean;
+  /** Null unless unlocking with a passkey is on. */
+  passkey: PasskeyPlace | null;
+  /** The password is wanted this time, so that the user does not forget it. */
+  isPasswordDue: boolean;
   autoLockMinutes: number;
   /** The space shown last, or null for all of them. It may be gone by now. */
   lastSpace: string | null;
@@ -93,6 +98,8 @@ export interface ChangeLocksRequest {
   newPassword?: string;
   /** `null` leaves the vault without a recovery key. */
   newRecoveryKey?: string | null;
+  /** `secret` is what the passkey answered, in base64. `null` turns passkey unlock off. */
+  newPasskey?: (PasskeyPlace & { secret: string }) | null;
 }
 
 /** Commands from the extension's pages to the service worker, each with its answer. */
@@ -104,6 +111,8 @@ export interface PageCommands {
   checkRecoveryKey: { request: { recoveryKey: string }; reply: null };
   recover: { request: RecoverRequest; reply: null };
   unlock: { request: { password: string }; reply: null };
+  /** Answers `password-needed` if the password was not used for two weeks. */
+  unlockWithPasskey: { request: { secret: string }; reply: null };
   /** Asked for again before some actions, although the vault is open. */
   checkPassword: { request: { password: string }; reply: null };
   changeLocks: { request: ChangeLocksRequest; reply: null };
@@ -157,6 +166,10 @@ export interface KeeperCommands {
   };
   unlock: {
     request: StoredRecords & { password: string; header: unknown; autoLockMinutes: number };
+    reply: null;
+  };
+  unlockWithPasskey: {
+    request: StoredRecords & { secret: string; header: unknown; autoLockMinutes: number };
     reply: null;
   };
   checkPassword: { request: { password: string; header: unknown }; reply: null };

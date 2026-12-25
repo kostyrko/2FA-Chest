@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DeviceSettings } from "../../src/background/device-settings";
 import { type AskKeeper, VaultService, waitAfter } from "../../src/background/vault-service";
+import { randomBytes, toBase64 } from "../../src/core/bytes";
 import { newRecoveryKey } from "../../src/core/recovery-key";
 import { SPACE_COLORS, type SpaceChange } from "../../src/core/spaces";
 import { VaultKeeper } from "../../src/keeper/vault-keeper";
@@ -932,5 +933,76 @@ describe("spaces", () => {
     expect((await service.state({})).lastSpace).toBe(work);
     expect(await codeOf(service.setLastSpace({ id: null }))).toBe("locked");
     expect(await codeOf(change({ kind: "delete", id: work, moveTo: null }))).toBe("locked");
+  });
+});
+
+describe("a passkey", () => {
+  const newPasskey = {
+    credentialId: toBase64(randomBytes(20)),
+    question: toBase64(randomBytes(32)),
+    secret: toBase64(randomBytes(32)),
+  };
+  const { secret, ...place } = newPasskey;
+
+  test("is turned on with the password, unlocks, and is turned off again", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    await extension.add();
+    expect(await codeOf(service.changeLocks({ password: "wrong", newPasskey }))).toBe(
+      "wrong-password",
+    );
+    expect(await service.state({})).toMatchObject({ passkey: null });
+    await service.changeLocks({ password: PASSWORD, newPasskey });
+    expect(await service.state({})).toMatchObject({ passkey: place, isPasswordDue: false });
+    expect(JSON.stringify([extension.answers, extension.area])).not.toContain(secret);
+
+    await service.lock({});
+    const other = toBase64(randomBytes(32));
+    expect(await codeOf(service.unlockWithPasskey({ secret: other }))).toBe("wrong-passkey");
+    expect(await codeOf(service.unlockWithPasskey({ secret: "AAAA" }))).toBe("invalid");
+    expect(await service.state({})).toMatchObject({ vault: "locked" });
+    await service.unlockWithPasskey({ secret });
+    expect((await service.view({})).accounts).toHaveLength(1);
+
+    await service.changeLocks({ password: PASSWORD, newPasskey: null });
+    await service.lock({});
+    expect(await service.state({})).toMatchObject({ passkey: null });
+    expect(await codeOf(service.unlockWithPasskey({ secret }))).toBe("wrong-passkey");
+  });
+
+  test("gives way to the password after two weeks", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const { service } = extension;
+    const day = 24 * 60 * MINUTE;
+    await service.setup({ password: PASSWORD });
+    await service.changeLocks({ password: PASSWORD, newPasskey });
+    await service.lock({});
+    const start = Date.now();
+    vi.setSystemTime(start + 13 * day);
+    await service.unlockWithPasskey({ secret });
+    await service.lock({});
+    // Using the passkey does not start the two weeks again.
+    vi.setSystemTime(start + 14 * day + MINUTE);
+    expect(await service.state({})).toMatchObject({ isPasswordDue: true });
+    expect(await codeOf(service.unlockWithPasskey({ secret }))).toBe("password-needed");
+    // A clock set back does not help.
+    vi.setSystemTime(start - day);
+    expect(await codeOf(service.unlockWithPasskey({ secret }))).toBe("password-needed");
+    vi.setSystemTime(start + 15 * day);
+    await service.unlock({ password: PASSWORD });
+    await service.lock({});
+    await service.unlockWithPasskey({ secret });
+    expect(await service.state({})).toMatchObject({ vault: "unlocked" });
+  });
+
+  test("works while wrong passwords have to wait, without shortening the wait", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    await service.changeLocks({ password: PASSWORD, newPasskey });
+    await service.lock({});
+    while ((await codeOf(service.unlock({ password: "wrong" }))) !== "wait");
+    await service.unlockWithPasskey({ secret });
+    await service.lock({});
+    expect(await codeOf(service.unlock({ password: PASSWORD }))).toBe("wait");
   });
 });
