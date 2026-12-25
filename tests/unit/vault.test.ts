@@ -124,6 +124,26 @@ test("no answer holds a secret, and storage holds nothing readable", async () =>
   }
 });
 
+test("a secret is shown only for the right password, and only one", async () => {
+  const { service } = extension;
+  await service.setup({ password: PASSWORD });
+  const id = await extension.add();
+  const wrong = { id, password: "not the password" };
+  extension.answers = [];
+  expect(await codeOf(service.showSecret(wrong))).toBe("wrong-password");
+  expect(await codeOf(service.showSecret({ id: "gone", password: PASSWORD }))).toBe("not-found");
+  expect(JSON.stringify(extension.answers)).not.toContain("GEZDGNBV");
+  expect(await service.showSecret({ id, password: PASSWORD })).toEqual({
+    secret: "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ",
+    link: "otpauth://totp/Zebra%20Bank:tester-one?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Zebra%20Bank&algorithm=SHA1&digits=8&period=30",
+  });
+  // Wrong passwords count together with those at unlocking.
+  for (let attempt = 0; attempt < 3; attempt++) await codeOf(service.showSecret(wrong));
+  expect(await codeOf(service.showSecret({ id, password: PASSWORD }))).toBe("wait");
+  await service.lock({});
+  expect(await codeOf(service.showSecret({ id, password: PASSWORD }))).toBe("locked");
+});
+
 test("a second setup never replaces a vault", async () => {
   const { service, area } = extension;
   await service.setup({ password: PASSWORD });
@@ -752,6 +772,11 @@ describe("counter-based codes", () => {
     await extension.service.editAccount({ id, changes: { name: "renamed" } });
     expect(await shown()).toBe(CODES[2]);
     expect(await next()).toBe(CODES[3]);
+    // A link to another app goes on from here, and showing it uses up no code.
+    const { link } = await extension.service.showSecret({ id, password: PASSWORD });
+    expect(link).toContain("otpauth://hotp/");
+    expect(link).toContain("&counter=4");
+    expect(await next()).toBe(CODES[4]);
   });
 
   test("stopping at any write may skip a code, but shows none before it is saved", async () => {

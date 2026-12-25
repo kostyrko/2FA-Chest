@@ -175,6 +175,13 @@ export class VaultService implements Handlers<PageCommands> {
       return reply;
     });
 
+  showSecret: Handlers<PageCommands>["showSecret"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { header } = await this.#openedVault();
+      return this.#tryPassword(() => this.#options.askKeeper("showSecret", { ...request, header }));
+    });
+
   /** The new counter is saved first. An interruption skips a code, and never repeats one. */
   newCode: Handlers<PageCommands>["newCode"] = (request) =>
     this.#inTurn(async () => {

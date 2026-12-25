@@ -25,3 +25,19 @@ export function decodeBase32(text: string): Bytes | undefined {
   }
   return bytes;
 }
+
+/** Without padding, as setup links need it. */
+export function encodeBase32(bytes: Bytes): string {
+  let text = "";
+  let buffer = 0;
+  let bits = 0;
+  for (const byte of bytes) {
+    buffer = ((buffer << 8) | byte) & 0xfff;
+    bits += 8;
+    while (bits >= 5) {
+      bits -= 5;
+      text += ALPHABET[(buffer >> bits) & 31];
+    }
+  }
+  return bits > 0 ? text + ALPHABET[(buffer << (5 - bits)) & 31] : text;
+}

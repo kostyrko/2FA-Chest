@@ -175,6 +175,27 @@ export const text = {
     deleted: (account: string) => `${account} was deleted.`,
     gone: "This account is no longer in your vault.",
   },
+  /** Before some actions, although the vault is open. */
+  ask: {
+    field: "Your password now",
+    next: "Continue",
+    back: "Back",
+  },
+  secret: {
+    show: "Show secret or QR code",
+    explanation: "Anyone who sees them can make codes for this account.",
+    confirm: "Show",
+    title: (account: string) => `Secret of ${account}`,
+    scan: "Scan this with another authenticator app, or type the secret there.",
+    counted:
+      "Use only one of the apps after that. Each code works once, and the apps don't know about each other.",
+    picture: "QR code with the secret of this account",
+    secret: "Secret",
+    copy: "Copy secret",
+    copied: "Copied",
+    hides: (seconds: number) => `Hidden again in ${seconds} s`,
+    hide: "Hide now",
+  },
   settings: {
     title: "Settings",
     locking: "Locking",
@@ -211,11 +232,6 @@ export const text = {
       offText:
         "Your key stops working. If you then forget your password, nobody can recover your codes.",
       offDone: "Your recovery key was turned off.",
-    },
-    ask: {
-      field: "Your password now",
-      next: "Continue",
-      back: "Back",
     },
     interrupted:
       "2FA Chest was locked before you finished, so nothing was changed. If you wrote down a new recovery key, destroy it, because it doesn't work.",

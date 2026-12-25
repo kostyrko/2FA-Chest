@@ -25,6 +25,21 @@
   border-top: 1px solid var(--divider);
 }
 
+/* Always black on white, because many cameras can't read it the other way round. */
+.qr {
+  width: 260px;
+  border-radius: 12px;
+  background: #fff;
+  fill: #000;
+}
+
+.secret {
+  font:
+    600 20px / 32px ui-monospace,
+    monospace;
+  overflow-wrap: anywhere;
+}
+
 dialog {
   max-width: 480px;
   padding: 28px;
