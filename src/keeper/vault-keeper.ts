@@ -7,22 +7,30 @@ import {
   type VaultData,
 } from "../core/account";
 import { type Bytes, fromBase64 } from "../core/bytes";
-import { nextCodeAt, totp } from "../core/otp";
+import { hotp, nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
-import type { AccountView, Handlers, KeeperCommands, StoredVault } from "../shared/messages";
+import type {
+  AccountView,
+  Handlers,
+  KeeperCommands,
+  SealedName,
+  StoredRecord,
+  StoredRecords,
+} from "../shared/messages";
 import { MIN_PASSWORD_LENGTH } from "../shared/password-rules";
 import {
   type Argon2id,
   changeLocks,
   createVaultKey,
+  DamagedDataError,
   decryptRecord,
   encryptRecord,
   type PasswordCost,
   unlockVaultKey,
 } from "../vault/encryption";
-import { UNDOABLE } from "../vault/safe-storage";
+import { COUNTERS, UNDOABLE } from "../vault/safe-storage";
 
 /** What is encrypted as one version of the vault. The change is shown in the undo list. */
 interface VaultVersion {
@@ -35,13 +43,29 @@ interface VaultVersion {
   data: VaultData;
 }
 
-interface Unlocked {
+/** For each counter-based account, the counter of its next code. */
+interface Counters {
+  format: 1;
+  next: Record<string, number>;
+}
+
+const NO_COUNTERS: Counters = { format: 1, next: {} };
+
+/** What is decrypted from storage, with the version of each record. */
+interface Contents {
+  versions: Record<SealedName, number>;
+  vault: VaultVersion;
+  counters: Counters;
+}
+
+interface Unlocked extends Contents {
   key: CryptoKey;
   autoLockMilliseconds: number;
   usedAt: { clock: number; elapsed: number };
-  version: number;
-  current: VaultVersion;
-  pending?: VaultVersion;
+  /** Changes that were worked out, but not saved yet. */
+  pending: { vault?: VaultVersion; counters?: Counters; codeFor?: string };
+  /** Counter-based accounts whose last code the user has asked for since unlocking. */
+  asked: Set<string>;
 }
 
 export interface KeeperOptions {
@@ -68,7 +92,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
 
   status = async () => {
     this.#lockIfDue();
-    return { version: this.#unlocked?.version ?? null };
+    return { versions: this.#unlocked?.versions ?? null };
   };
 
   create: Handlers<KeeperCommands>["create"] = async (request) => {
@@ -86,16 +110,18 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       spaces: [{ id: crypto.randomUUID(), name: "Personal", color: "#2E8B62" }],
       accounts: [],
     });
-    this.#open(locks, key, autoLockMinutes, 0, first);
-    this.#required().pending = first;
+    const versions = { vault: 0, counters: 0 };
+    const contents = { versions, vault: first, counters: NO_COUNTERS };
+    this.#open(locks, key, autoLockMinutes, contents);
+    this.#required().pending.vault = first;
     return header;
   };
 
   unlock: Handlers<KeeperCommands>["unlock"] = async (request) => {
-    const { password, header, vault, autoLockMinutes } = request;
+    const { password, header, autoLockMinutes } = request;
     const locks = this.#locks;
     const key = await unlockVaultKey(header, { password }, this.#options.argon2id);
-    this.#open(locks, key, autoLockMinutes, vault.version, await this.#read(key, vault));
+    this.#open(locks, key, autoLockMinutes, await readAll(key, request));
     return null;
   };
 
@@ -106,7 +132,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   };
 
   recover: Handlers<KeeperCommands>["recover"] = async (request) => {
-    const { header, vault, newPassword, autoLockMinutes } = request;
+    const { header, newPassword, autoLockMinutes } = request;
     if (newPassword.length < MIN_PASSWORD_LENGTH) throw new CommandError("weak-password");
     const locks = this.#locks;
     const changed = await changeLocks(
@@ -115,8 +141,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       { password: newPassword, recoveryKey: await recoveryKeyFrom(request.newRecoveryKey) },
       this.#options.argon2id,
     );
-    const current = await this.#read(changed.key, vault);
-    this.#open(locks, changed.key, autoLockMinutes, vault.version, current);
+    this.#open(locks, changed.key, autoLockMinutes, await readAll(changed.key, request));
     return changed.header;
   };
 
@@ -127,7 +152,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   };
 
   changeLocks: Handlers<KeeperCommands>["changeLocks"] = async (request) => {
-    const { password, newPassword, newRecoveryKey, header, vault } = request;
+    const { password, newPassword, newRecoveryKey, header } = request;
     if (newPassword !== undefined && newPassword.length < MIN_PASSWORD_LENGTH) {
       throw new CommandError("weak-password");
     }
@@ -147,7 +172,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       this.#options.argon2id,
     );
     // The new locks must open the accounts that are stored now.
-    await this.#read(changed.key, vault);
+    await readAll(changed.key, request);
     this.#required();
     if (locks !== this.#locks) throw new CommandError("locked");
     return changed.header;
@@ -170,10 +195,14 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   };
 
   view = async () => {
-    const { data } = this.#required().current;
+    const { vault, counters, asked } = this.#required();
+    const { data } = vault;
     const now = this.#options.clock();
     const accounts = await Promise.all(
-      inOrder(data.accounts).map((account) => viewOf(account, now)),
+      inOrder(data.accounts).map((account) => {
+        const next = asked.has(account.id) ? counters.next[account.id] : undefined;
+        return viewOf(account, now, next === undefined ? undefined : next - 1);
+      }),
     );
     // Calculating takes a moment, and the vault may have been locked meanwhile.
     this.#required();
@@ -182,8 +211,8 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
 
   addAccount: Handlers<KeeperCommands>["addAccount"] = async (request) => {
     const unlocked = this.#use();
-    const account = checkNewAccount(request.account);
-    const { data } = unlocked.current;
+    const { counter, ...account } = checkNewAccount(request.account);
+    const { data } = unlocked.vault;
     if (!data.spaces.some((space) => space.id === account.spaceId)) {
       throw new InvalidInputError("Unknown space");
     }
@@ -201,7 +230,8 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       order: Math.max(0, ...data.accounts.map(({ order }) => order)) + 1,
       createdAt: new Date(this.#options.clock()).toISOString(),
     };
-    unlocked.pending = this.#version("add-account", accountLabel(account), {
+    if (counter !== undefined) unlocked.pending.counters = withCounter(unlocked, id, counter);
+    unlocked.pending.vault = this.#version("add-account", accountLabel(account), {
       ...data,
       accounts: [...data.accounts, added],
     });
@@ -210,11 +240,11 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
 
   editAccount: Handlers<KeeperCommands>["editAccount"] = async ({ id, changes }) => {
     const unlocked = this.#use();
-    const { data } = unlocked.current;
+    const { data } = unlocked.vault;
     const before = find(data, id);
     const after = changeAccount(before, changes);
     if (JSON.stringify(after) === JSON.stringify(before)) return { changed: false };
-    unlocked.pending = this.#version("edit-account", accountLabel(after), {
+    unlocked.pending.vault = this.#version("edit-account", accountLabel(after), {
       ...data,
       accounts: data.accounts.map((account) => (account === before ? after : account)),
     });
@@ -223,9 +253,9 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
 
   deleteAccount: Handlers<KeeperCommands>["deleteAccount"] = async ({ id }) => {
     const unlocked = this.#use();
-    const { data } = unlocked.current;
+    const { data } = unlocked.vault;
     const deleted = find(data, id);
-    unlocked.pending = this.#version("delete-account", accountLabel(deleted), {
+    unlocked.pending.vault = this.#version("delete-account", accountLabel(deleted), {
       ...data,
       accounts: data.accounts.filter((account) => account !== deleted),
     });
@@ -233,22 +263,39 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   };
 
   previewCode: Handlers<KeeperCommands>["previewCode"] = async ({ id, changes }) => {
-    const account = changeAccount(find(this.#required().current.data, id), changes);
+    const account = changeAccount(find(this.#required().vault.data, id), changes);
     const { code, codeEndsAt } = await viewOf(account, this.#options.clock());
     this.#required();
+    // A counter-based code cannot be tried out, because each one works only once.
+    if (codeEndsAt === null) throw new InvalidInputError("No preview for this type");
     return { code, codeEndsAt };
   };
 
-  seal: Handlers<KeeperCommands>["seal"] = async ({ version }) => {
+  newCode: Handlers<KeeperCommands>["newCode"] = async ({ id }) => {
+    const unlocked = this.#use();
+    if (find(unlocked.vault.data, id).type !== "hotp") {
+      throw new InvalidInputError("Only for counter-based accounts");
+    }
+    const next = unlocked.counters.next[id];
+    // Starting again from 0 would repeat codes, so a lost counter is reported instead.
+    if (next === undefined) throw new DamagedDataError("The counter is missing");
+    unlocked.pending.counters = withCounter(unlocked, id, next + 1);
+    unlocked.pending.codeFor = id;
+    return null;
+  };
+
+  seal: Handlers<KeeperCommands>["seal"] = async ({ name, version }) => {
     const { key, pending } = this.#required();
-    if (!pending) throw new CommandError("failed");
-    return encryptRecord(key, UNDOABLE, version, pending);
+    const content = pending[name];
+    if (!content) throw new CommandError("failed");
+    return encryptRecord(key, name, version, content);
   };
 
   verify: Handlers<KeeperCommands>["verify"] = async (stored) => {
     const { key, pending } = this.#required();
-    const found = await this.#read(key, stored);
-    if (!pending || JSON.stringify(found) !== JSON.stringify(pending)) {
+    const expected = pending[stored.name];
+    const found = await readRecord(key, stored.name, stored);
+    if (!expected || JSON.stringify(found) !== JSON.stringify(expected)) {
       throw new CommandError("not-saved");
     }
     return null;
@@ -256,29 +303,28 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
 
   load: Handlers<KeeperCommands>["load"] = async (stored) => {
     const locks = this.#locks;
-    const current = await this.#read(this.#required().key, stored);
+    const contents = await readAll(this.#required().key, stored);
     const unlocked = this.#required();
     if (locks !== this.#locks) throw new CommandError("locked");
-    unlocked.version = stored.version;
-    unlocked.current = current;
-    delete unlocked.pending;
+    Object.assign(unlocked, contents);
+    // The code may be shown only if its counter was really saved.
+    const { codeFor, counters } = unlocked.pending;
+    if (codeFor !== undefined && contents.counters.next[codeFor] === counters?.next[codeFor]) {
+      unlocked.asked.add(codeFor);
+    }
+    unlocked.pending = {};
     return null;
   };
 
-  #open(
-    locks: number,
-    key: CryptoKey,
-    autoLockMinutes: number,
-    version: number,
-    current: VaultVersion,
-  ): void {
+  #open(locks: number, key: CryptoKey, autoLockMinutes: number, contents: Contents): void {
     if (locks !== this.#locks) throw new CommandError("locked");
     this.#unlocked = {
       key,
       autoLockMilliseconds: autoLockTime(autoLockMinutes),
       usedAt: this.#now(),
-      version,
-      current,
+      ...contents,
+      pending: {},
+      asked: new Set(),
     };
     this.#use();
   }
@@ -334,13 +380,30 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const savedAt = new Date(this.#options.clock()).toISOString();
     return { format: 1, savedAt, change: { action, subject }, data };
   }
+}
 
-  async #read(key: CryptoKey, { version, sealed }: StoredVault): Promise<VaultVersion> {
-    const content = (await decryptRecord(key, UNDOABLE, version, sealed)) as VaultVersion;
-    // Only a newer 2FA Chest could have written this, since the content is authentic.
-    if (content.format !== 1) throw new CommandError("failed");
-    return content;
-  }
+async function readRecord(
+  key: CryptoKey,
+  name: SealedName,
+  { version, sealed }: StoredRecord,
+): Promise<unknown> {
+  const content = (await decryptRecord(key, name, version, sealed)) as { format: number };
+  // Only a newer 2FA Chest could have written this, since the content is authentic.
+  if (content.format !== 1) throw new CommandError("failed");
+  return content;
+}
+
+async function readAll(key: CryptoKey, { vault, counters }: StoredRecords): Promise<Contents> {
+  return {
+    versions: { vault: vault.version, counters: counters?.version ?? 0 },
+    vault: (await readRecord(key, UNDOABLE, vault)) as VaultVersion,
+    counters: counters ? ((await readRecord(key, COUNTERS, counters)) as Counters) : NO_COUNTERS,
+  };
+}
+
+function withCounter({ counters }: Contents, id: string, next: number): Counters {
+  if (!Number.isSafeInteger(next)) throw new InvalidInputError("The counter is too large");
+  return { ...counters, next: { ...counters.next, [id]: next } };
 }
 
 /** The setting is stored unencrypted, so the longest time is enforced here as well. */
@@ -364,22 +427,17 @@ function find(data: VaultData, id: string): Account {
 const inOrder = (accounts: Account[]) =>
   accounts.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.order - a.order);
 
-async function viewOf(account: Account, now: number): Promise<AccountView> {
-  const { id, spaceId, issuer, name, pinned, hash, digits, periodSeconds } = account;
-  const settings = { secret: fromBase64(account.secret), hash, digits, periodSeconds };
+/** `counter` belongs to the last code of a counter-based account, if it may be shown. */
+async function viewOf(account: Account, now: number, counter?: number): Promise<AccountView> {
+  const { id, spaceId, type, issuer, name, pinned, hash, digits, periodSeconds } = account;
+  const settings = { secret: fromBase64(account.secret), hash, digits };
+  const shown = { id, spaceId, type, issuer, name, pinned, hash, digits };
+  if (periodSeconds === undefined) {
+    const code = counter === undefined ? "" : await hotp(settings, counter);
+    return { ...shown, code, nextCode: "", codeEndsAt: null };
+  }
+  const timed = { ...settings, periodSeconds };
   const codeEndsAt = nextCodeAt(periodSeconds, now);
-  const [code, nextCode] = await Promise.all([totp(settings, now), totp(settings, codeEndsAt)]);
-  return {
-    id,
-    spaceId,
-    issuer,
-    name,
-    pinned,
-    code,
-    nextCode,
-    codeEndsAt,
-    hash,
-    digits,
-    periodSeconds,
-  };
+  const [code, nextCode] = await Promise.all([totp(timed, now), totp(timed, codeEndsAt)]);
+  return { ...shown, periodSeconds, code, nextCode, codeEndsAt };
 }

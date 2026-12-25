@@ -96,6 +96,8 @@ export const text = {
     add: "Add account",
     search: "Search accounts",
     nothingFound: (query: string) => `Nothing found for “${query}”.`,
+    newCode: "New code",
+    newCodeLabel: (account: string) => `New code for ${account}`,
     copyCode: "Copy code",
     copied: "Copied",
     edit: "Edit",
@@ -120,10 +122,18 @@ export const text = {
     hash: "Hash",
     digits: "Digits",
     period: "Seconds per code",
+    type: "The code changes",
+    types: { totp: "With time", hotp: "When I ask for a new one" },
+    counter: "Counter to start with",
     previewTitle: "Check before saving",
     codeNow: "Code now",
     settings: (hash: string, digits: number, seconds: number) =>
       `${hash}, ${digits} digits, ${seconds} s`,
+    settingsCounted: (hash: string, digits: number, counter: number) =>
+      `${hash}, ${digits} digits, counter ${counter}`,
+    counted: "Each code works once",
+    checkCounted:
+      "After saving, press “New code” and check that the site accepts it before you close its setup page.",
     check: "Check that the site accepts this code before you close its setup page.",
     save: "Save",
     saveAnyway: "Add it anyway",
@@ -132,15 +142,14 @@ export const text = {
     problems: {
       "not-a-link": "This is not a setup link. It should start with otpauth://.",
       type: (value: string) =>
-        value === "hotp"
-          ? "This link is for counter-based codes, which are not supported yet. Nothing was added."
-          : `This link asks for a type of code we don't support (${value}). Nothing was added.`,
+        `This link asks for a type of code we don't support (${value}). Nothing was added.`,
       secret: "The secret has a wrong character, or part of it is missing.",
       hash: (value: string) =>
         `This link asks for a hash we don't support (${value}). Nothing was added.`,
       digits: (value: string) =>
         `This link asks for codes with ${value} digits. We support 6, 7 and 8. Nothing was added.`,
       period: "Use a whole number of seconds, from 1.",
+      counter: "Use a whole number for the counter, from 0.",
       other: (value: string) =>
         `This link has a setting we don't support (${value}). Nothing was added.`,
       name: "Enter a site or an account name.",

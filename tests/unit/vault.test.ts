@@ -143,7 +143,7 @@ test("a setup that could not be saved leaves nothing unlocked", async () => {
   };
   expect(await codeOf(extension.service.setup({ password: PASSWORD }))).toBe("not-saved");
   extension.area.onWrite = (_, apply) => apply();
-  expect(await extension.keeper.status()).toEqual({ version: null });
+  expect(await extension.keeper.status()).toEqual({ versions: null });
   expect(await extension.service.state({})).toMatchObject({ vault: "none" });
 });
 
@@ -233,6 +233,7 @@ describe("locking", () => {
       password: PASSWORD,
       header: header?.content,
       vault: { version: vault?.version ?? 0, sealed: vault?.content as never },
+      counters: null,
       autoLockMinutes: 5,
     };
   }
@@ -307,7 +308,7 @@ describe("locking", () => {
   test("a changed setting cannot keep the vault open for more than an hour", async () => {
     await extension.keeper.create({ password: PASSWORD, autoLockMinutes: 100_000 });
     extension.wait(60 * MINUTE);
-    expect(await extension.keeper.status()).toEqual({ version: null });
+    expect(await extension.keeper.status()).toEqual({ versions: null });
   });
 
   test("a keeper page that Chrome closed counts as locked", async () => {
@@ -705,5 +706,109 @@ describe("settings", () => {
     expect(await service.state({})).toMatchObject({ vault: "unlocked", autoLockMinutes: 15 });
     extension.wait(MINUTE);
     expect(await service.state({})).toMatchObject({ vault: "locked" });
+  });
+});
+
+describe("counter-based codes", () => {
+  /** The codes for counters 0 to 4, as published in RFC 4226. */
+  const CODES = ["755224", "287082", "359152", "969429", "338314"];
+  let id: string;
+  beforeEach(async () => {
+    await extension.service.setup({ password: PASSWORD });
+    id = await addCounted(0);
+  });
+  const addCounted = async (counter: number) => {
+    const { spaces } = await extension.service.view({});
+    const { periodSeconds: _, ...rest } = newAccount(spaces[0]?.id ?? "");
+    const account = { ...rest, type: "hotp", digits: 6, counter } as const;
+    const reply = await extension.service.addAccount({ account, evenIfDuplicate: true });
+    return "added" in reply ? reply.added : "";
+  };
+  const shown = async () =>
+    (await extension.service.view({})).accounts.find((account) => account.id === id)?.code;
+  const next = async () => {
+    await extension.service.newCode({ id });
+    return shown();
+  };
+  const relock = async () => {
+    await extension.service.lock({});
+    await extension.service.unlock({ password: PASSWORD });
+  };
+
+  test("a code shows only when asked for, goes with a lock, and never comes twice", async () => {
+    expect(await shown()).toBe("");
+    expect(await next()).toBe(CODES[0]);
+    extension.wait(MINUTE);
+    expect(await shown()).toBe(CODES[0]);
+    expect(await next()).toBe(CODES[1]);
+    await relock();
+    expect(await shown()).toBe("");
+    expect(await next()).toBe(CODES[2]);
+    // Accounts count separately, and other changes leave the counters alone.
+    const first = id;
+    id = await addCounted(1);
+    expect(await next()).toBe(CODES[1]);
+    id = first;
+    await extension.service.editAccount({ id, changes: { name: "renamed" } });
+    expect(await shown()).toBe(CODES[2]);
+    expect(await next()).toBe(CODES[3]);
+  });
+
+  test("stopping at any write may skip a code, but shows none before it is saved", async () => {
+    await next();
+    const start = structuredClone(extension.area.data);
+    for (let stopAt = 1; stopAt <= 4; stopAt++) {
+      extension.area.data = structuredClone(start);
+      await relock();
+      let writes = 0;
+      extension.area.onWrite = (_, apply) => {
+        if (++writes < stopAt) apply();
+        else throw new Error("closed");
+      };
+      const result = await codeOf(extension.service.newCode({ id }));
+      extension.area.onWrite = (_, apply) => apply();
+      const isSaved = result === "no error";
+      expect(await shown()).toBe(isSaved ? CODES[1] : "");
+      extension.service = extension.newService();
+      await relock();
+      expect(await next()).toBe(isSaved ? CODES[2] : CODES[1]);
+    }
+  });
+
+  test("an account and its first counter are saved together or not at all", async () => {
+    const before = structuredClone(extension.area.data);
+    for (const failing of [1, 2, 3]) {
+      let writes = 0;
+      extension.area.onWrite = (_, apply) => {
+        if (++writes === failing) throw new Error("full");
+        apply();
+      };
+      expect(await codeOf(addCounted(5))).toBe("not-saved");
+      extension.area.onWrite = (_, apply) => apply();
+      expect(extension.area.data).toEqual(before);
+    }
+  });
+
+  test("other locks open the counters too, and storage holds nothing readable", async () => {
+    await next();
+    const newPassword = "another invented password";
+    await extension.service.changeLocks({ password: PASSWORD, newPassword });
+    await extension.service.lock({});
+    await extension.service.unlock({ password: newPassword });
+    expect(await next()).toBe(CODES[1]);
+    expect(JSON.stringify(extension.area.data)).not.toContain(id);
+  });
+
+  test("a wrong type, counter or preview is refused, and a lost counter is reported", async () => {
+    const timed = await extension.add();
+    expect(await codeOf(extension.service.newCode({ id: timed }))).toBe("invalid");
+    expect(await codeOf(extension.service.newCode({ id: "gone" }))).toBe("not-found");
+    expect(await codeOf(extension.service.previewCode({ id, changes: {} }))).toBe("invalid");
+    for (const counter of [-1, 1.5, Number.NaN]) {
+      expect(await codeOf(addCounted(counter))).toBe("invalid");
+    }
+    const pointer = extension.area.data.pointer as { current: Record<string, number> };
+    delete pointer.current.counters;
+    expect(await codeOf(extension.service.newCode({ id }))).toBe("damaged");
   });
 });

@@ -1,6 +1,8 @@
 import type { Bytes } from "./bytes";
 
 export type OtpHash = "SHA-1" | "SHA-256" | "SHA-512";
+/** By time (RFC 6238) or by counter (RFC 4226), as named in setup links. */
+export type OtpType = "totp" | "hotp";
 export type OtpDigits = 6 | 7 | 8;
 
 export interface CodeSettings {

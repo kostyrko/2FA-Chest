@@ -3,7 +3,8 @@ import { decodeBase32 } from "./base32";
 import { toBase64 } from "./bytes";
 import type { OtpDigits, OtpHash } from "./otp";
 
-export type LinkProblem = "not-a-link" | "type" | "secret" | "hash" | "digits" | "period" | "other";
+export type LinkProblem =
+  "not-a-link" | "type" | "secret" | "hash" | "digits" | "period" | "counter" | "other";
 
 /** `value` is what the link asked for, so that the message can name it. */
 export class LinkError extends Error {
@@ -36,7 +37,7 @@ export function readSetupLink(link: string): Omit<NewAccount, "spaceId"> {
   }
   if (url.protocol !== "otpauth:") throw new LinkError("not-a-link");
   const type = url.host.toLowerCase();
-  if (type !== "totp") throw new LinkError("type", type);
+  if (type !== "totp" && type !== "hotp") throw new LinkError("type", type);
 
   const settings = new Map<string, string>();
   for (const [name, value] of url.searchParams) {
@@ -59,19 +60,30 @@ export function readSetupLink(link: string): Omit<NewAccount, "spaceId"> {
   if (digits !== 6 && digits !== 7 && digits !== 8) {
     throw new LinkError("digits", settings.get("digits"));
   }
-  const periodSeconds = wholeNumber(settings.get("period"), 30);
-  if (!periodSeconds) throw new LinkError("period", settings.get("period"));
+  const pace = type === "hotp" ? readCounter(settings) : readPeriod(settings);
 
   const [labelIssuer, name] = splitLabel(url.pathname);
   return {
-    type: "totp",
+    type,
     issuer: settings.get("issuer")?.trim() || labelIssuer,
     name,
     secret: toBase64(secret),
     hash,
     digits: digits as OtpDigits,
-    periodSeconds,
+    ...pace,
   };
+}
+
+function readPeriod(settings: Map<string, string>): { periodSeconds: number } {
+  const periodSeconds = wholeNumber(settings.get("period"), 30);
+  if (!periodSeconds) throw new LinkError("period", settings.get("period"));
+  return { periodSeconds };
+}
+
+function readCounter(settings: Map<string, string>): { counter: number } {
+  const counter = wholeNumber(settings.get("counter"), 0);
+  if (counter === undefined) throw new LinkError("counter", settings.get("counter"));
+  return { counter };
 }
 
 function wholeNumber(text: string | undefined, usual: number): number | undefined {

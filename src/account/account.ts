@@ -33,9 +33,9 @@ function showEditor(saved: AccountView): void {
   const nameInput = h("input", { type: "text", autocomplete: "off", value: saved.name });
   const issuer = field(text.add.issuer, issuerInput);
   const pinned = h("input", { type: "checkbox", checked: saved.pinned });
-  const settings = codeSettings(saved);
+  const settings = codeSettings("editing", saved);
   const code = h("p", { className: "code large" });
-  const hint = h("p", { className: "quiet" });
+  const hint = h("p", { className: "quiet" }, words.settingsHint);
   const status = h("p", { className: "saved" });
   status.setAttribute("role", "status");
   const problem = h("p", { className: "error" });
@@ -46,11 +46,13 @@ function showEditor(saved: AccountView): void {
   const changes = (): AccountChanges | undefined => {
     const chosen = settings.read();
     if (!chosen) return undefined;
+    // The counter is not on this page. It goes on from where it is.
+    const { counter: _, ...codeSettings } = chosen;
     const now = {
       issuer: issuerInput.value.trim(),
       name: nameInput.value.trim(),
       pinned: pinned.checked,
-      ...chosen,
+      ...codeSettings,
     };
     const changed = Object.entries(now).filter(
       ([key, value]) => value !== saved[key as keyof typeof now],
@@ -61,6 +63,7 @@ function showEditor(saved: AccountView): void {
   let codeEndsAt = 0;
   let asked = 0;
   const showCode = async () => {
+    if (saved.type === "hotp") return;
     const all = changes();
     const mine = ++asked;
     if (!all) {
@@ -90,7 +93,9 @@ function showEditor(saved: AccountView): void {
     "form",
     { noValidate: true },
     // First, because a change of the code settings below shows here.
-    h("div", { className: "tray" }, h("p", { className: "quiet" }, text.add.codeNow), code),
+    ...(saved.type === "hotp"
+      ? []
+      : [h("div", { className: "tray" }, h("p", { className: "quiet" }, text.add.codeNow), code)]),
     issuer.box,
     field(text.add.name, nameInput).box,
     h("label", { className: "check" }, pinned, words.pinned),

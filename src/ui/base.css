@@ -327,3 +327,8 @@ summary {
   margin: auto 0 12px;
   font-weight: 400;
 }
+
+/* The id makes this stronger than any rule that lays out an element. */
+#app [hidden] {
+  display: none;
+}

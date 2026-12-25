@@ -216,3 +216,49 @@ test("delete an account after a warning, or keep it", async ({ context, extensio
   await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
   await expect(popup.getByText("No accounts yet.")).toBeVisible();
 });
+
+test("counter-based codes come one at a time, in the list and on the lid", async ({
+  context,
+  extensionId,
+}) => {
+  const page = await openPopup(context, extensionId);
+  await page.getByRole("button", { name: "Add account" }).click();
+  await page.getByRole("button", { name: "Enter by hand" }).click();
+  await page.getByLabel("Site or company").fill("Bank");
+  await page.getByLabel("Secret").fill(SECRET);
+  await page.getByText("Advanced").click();
+  await page.getByLabel("The code changes").selectOption("When I ask for a new one");
+  await expect(page.getByLabel("Seconds per code")).toBeHidden();
+  await page.getByLabel("Counter to start with").fill("");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("Use a whole number for the counter, from 0.")).toBeVisible();
+  await page.getByLabel("Counter to start with").fill("1");
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByText("SHA-1, 6 digits, counter 1")).toBeVisible();
+  await page.getByRole("button", { name: "Save" }).click();
+
+  // The published codes of RFC 4226 for the counters 1, 2 and 3.
+  const code = page.locator(".code");
+  await expect(code).toHaveText("");
+  await page.getByRole("button", { name: "New code for Bank" }).click();
+  await expect(code).toHaveText("287 082");
+  await page.getByRole("button", { name: "Copy the code for Bank" }).click();
+  await expect(page.getByRole("status")).toHaveText("Copied");
+  await expect(code).toHaveText("287 082");
+  await page.getByRole("button", { name: "New code for Bank" }).click();
+  await expect(code).toHaveText("359 152");
+
+  // The popup closes when the user goes to the site, so the code is still there afterwards.
+  await page.reload();
+  await expect(code).toHaveText("359 152");
+  const editor = await openEditor(context, page, "Bank");
+  await expect(editor.locator(".code")).toHaveCount(0);
+  await editor.getByLabel("Keep at the top of the list").check();
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(editor.getByText("Saved.")).toBeVisible();
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  await popup.getByRole("button", { name: "New code for Bank" }).click();
+  await expect(popup.locator(".pinned .code")).toHaveText("969 429");
+  await expect(popup.getByRole("button", { name: "Copy code for Bank" })).toBeVisible();
+});

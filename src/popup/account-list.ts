@@ -1,4 +1,5 @@
 import { accountLabel } from "../core/account";
+import { CommandError } from "../shared/errors";
 import type { AccountView, VaultView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { groupDigits } from "../ui/code";
@@ -16,7 +17,8 @@ const COPIED = 1800;
 interface Shown {
   id: string;
   element: HTMLElement;
-  copy: () => Promise<void>;
+  /** Copies the code, or asks for the first one of a counter-based account. */
+  use: () => Promise<void>;
   update: (fresh: AccountView | undefined) => void;
   showTime: () => void;
 }
@@ -46,18 +48,36 @@ export async function accountList(onAdd: () => void): Promise<HTMLElement> {
   );
   let onLid: Shown | undefined;
   let rows: Shown[] = [];
+  const problem = h("p", { className: "error" });
+  problem.setAttribute("role", "alert");
+
+  const reload = async () => {
+    view = await askBackground("view", {});
+    const fresh = new Map(view.accounts.map((account) => [account.id, account]));
+    for (const each of shown()) each.update(fresh.get(each.id));
+  };
+  const newCode = async (id: string) => {
+    problem.textContent = "";
+    try {
+      await askBackground("newCode", { id });
+      await reload();
+    } catch (error) {
+      const notSaved = error instanceof CommandError && error.code === "not-saved";
+      problem.textContent = notSaved ? text.errors["not-saved"] : text.errors.other;
+    }
+  };
 
   const draw = () => {
     const query = search.value.trim();
     // The keeper puts the pinned accounts first. A search looks through all of them alike.
     const first = view.accounts[0];
-    onLid = query === "" && first?.pinned ? pinnedAccount(first) : undefined;
+    onLid = query === "" && first?.pinned ? pinnedAccount(first, newCode) : undefined;
     lid.replaceChildren(top, ...(onLid ? [onLid.element] : []));
     lid.classList.toggle("has-latch", onLid !== undefined);
     const found = view.accounts.filter(
       (account) => account.id !== onLid?.id && matches(account, view, query),
     );
-    rows = found.map(accountRow);
+    rows = found.map((account) => accountRow(account, newCode));
     if (rows.length > 0) list.replaceChildren(...rows.map((row) => row.element));
     else {
       const message = query === "" ? words.empty : words.nothingFound(query);
@@ -66,7 +86,7 @@ export async function accountList(onAdd: () => void): Promise<HTMLElement> {
   };
   search.addEventListener("input", draw);
   search.addEventListener("keydown", (event) => {
-    if (event.key === "Enter" && search.value.trim() !== "") void rows[0]?.copy();
+    if (event.key === "Enter" && search.value.trim() !== "") void rows[0]?.use();
   });
   draw();
 
@@ -77,6 +97,7 @@ export async function accountList(onAdd: () => void): Promise<HTMLElement> {
     ...(view.accounts.length > 0
       ? [h("div", { className: "search" }, icon("search"), search)]
       : []),
+    problem,
     list,
     h("footer", {}, add),
   );
@@ -88,12 +109,13 @@ export async function accountList(onAdd: () => void): Promise<HTMLElement> {
       return;
     }
     const now = Date.now();
-    if (view.accounts.some(({ codeEndsAt }) => codeEndsAt <= now) && !loading) {
+    if (
+      view.accounts.some(({ codeEndsAt }) => codeEndsAt !== null && codeEndsAt <= now) &&
+      !loading
+    ) {
       loading = true;
       try {
-        view = await askBackground("view", {});
-        const fresh = new Map(view.accounts.map((account) => [account.id, account]));
-        for (const each of shown()) each.update(fresh.get(each.id));
+        await reload();
       } catch {
         // The vault was locked, and the notice about that replaces this list.
       } finally {
@@ -118,22 +140,30 @@ function matches(account: AccountView, view: VaultView, query: string): boolean 
     .every((word) => searched.includes(word));
 }
 
+type NewCode = (id: string) => Promise<void>;
+
 /** The first pinned account, with its code on the lid and copying as the main action. */
-function pinnedAccount(first: AccountView): Shown {
+function pinnedAccount(first: AccountView, newCode: NewCode): Shown {
   const code = codeOf(first, "code large");
   const time = h("span", { className: "time" });
   const next = h("div", { className: "next soon" });
-  const latch = button(words.copyCode, () => copy(), "primary");
-  latch.setAttribute("aria-label", words.copyCodeLabel(accountLabel(first)));
+  const another = newCodeButton(first, newCode, "on-lid square");
+  const latch = button("", () => use(), "primary");
+  const showAction = () => {
+    const hasCode = code.current().code !== "";
+    another.hidden = !hasCode || first.type !== "hotp";
+    latch.textContent = hasCode ? words.copyCode : words.newCode;
+    const label = hasCode ? words.copyCodeLabel : words.newCodeLabel;
+    latch.setAttribute("aria-label", label(accountLabel(first)));
+  };
   const { heard, copy } = copying(
     code.current,
     () => {
       latch.textContent = words.copied;
     },
-    () => {
-      latch.textContent = words.copyCode;
-    },
+    showAction,
   );
+  const use = () => (code.current().code === "" ? newCode(first.id) : copy());
   const element = h(
     "div",
     {},
@@ -146,6 +176,7 @@ function pinnedAccount(first: AccountView): Shown {
         { className: "row" },
         code.element,
         h("span", { className: "spacer" }),
+        another,
         editButton(first, "on-lid square"),
       ),
       next,
@@ -153,50 +184,80 @@ function pinnedAccount(first: AccountView): Shown {
     h("div", { className: "latch" }, latch),
     heard,
   );
+  const update = (fresh: AccountView | undefined) => {
+    const before = code.current().code;
+    code.update(fresh);
+    // A new code of a counter-based account has not been copied yet.
+    if (first.type === "hotp" && code.current().code !== before) showAction();
+  };
   const showTime = () => {
     const { seconds, soon } = code.timeLeft();
-    setText(time, words.left(seconds));
+    setText(time, seconds === null ? "" : words.left(seconds));
     time.classList.toggle("soon", soon);
     setText(next, soon ? words.thenNext(groupDigits(code.current().nextCode)) : "");
   };
+  showAction();
   showTime();
-  return { id: first.id, element, copy, update: code.update, showTime };
+  return { id: first.id, element, use, update, showTime };
 }
 
 /** The whole row copies the code. Editing is a second button beside it. */
-function accountRow(first: AccountView): Shown {
+function accountRow(first: AccountView, newCode: NewCode): Shown {
   const code = codeOf(first, "code");
   const time = h("span", { className: "time" });
-  const copyButton = button("", () => copy(), "copy");
+  const copyButton = button("", () => use(), "copy");
+  const another = newCodeButton(first, newCode, "edit");
   const symbol = h("span", {}, icon("copy"));
+  const ask = h("span", { className: "ask" }, words.newCode);
+  const showAction = () => {
+    const hasCode = code.current().code !== "";
+    another.hidden = !hasCode || first.type !== "hotp";
+    ask.hidden = hasCode;
+    symbol.replaceChildren(icon(hasCode ? "copy" : "new"));
+    copyButton.classList.remove("copied");
+    const label = hasCode ? words.copyLabel : words.newCodeLabel;
+    copyButton.setAttribute("aria-label", label(accountLabel(first)));
+  };
   const { heard, copy } = copying(
     code.current,
     () => {
       symbol.replaceChildren(icon("done"));
       copyButton.classList.add("copied");
     },
-    () => {
-      symbol.replaceChildren(icon("copy"));
-      copyButton.classList.remove("copied");
-    },
+    showAction,
   );
+  const use = () => (code.current().code === "" ? newCode(first.id) : copy());
   copyButton.append(
     h("span", { className: "who" }, ...namesOf(first)),
-    h("span", { className: "what" }, code.element, time),
+    h("span", { className: "what" }, code.element, ask, time),
     symbol,
   );
-  copyButton.setAttribute("aria-label", words.copyLabel(accountLabel(first)));
   // The label replaces what is inside the button, so the code is given as its description.
   code.element.id = `code-${first.id}`;
   copyButton.setAttribute("aria-describedby", code.element.id);
+  const update = (fresh: AccountView | undefined) => {
+    const before = code.current().code;
+    code.update(fresh);
+    if (first.type === "hotp" && code.current().code !== before) showAction();
+  };
   const showTime = () => {
     const { seconds, soon } = code.timeLeft();
     const { nextCode } = code.current();
-    setText(time, soon ? words.leftThen(seconds, groupDigits(nextCode)) : "");
+    setText(time, soon && seconds !== null ? words.leftThen(seconds, groupDigits(nextCode)) : "");
   };
+  showAction();
   showTime();
-  const element = h("li", {}, copyButton, editButton(first, "edit"), heard);
-  return { id: first.id, element, copy, update: code.update, showTime };
+  const element = h("li", {}, copyButton, another, editButton(first, "edit"), heard);
+  return { id: first.id, element, use, update, showTime };
+}
+
+/** For a counter-based account that shows a code already. */
+function newCodeButton(account: AccountView, newCode: NewCode, className: string): HTMLElement {
+  const another = button("", () => newCode(account.id), className);
+  another.append(icon("new"));
+  another.title = words.newCode;
+  another.setAttribute("aria-label", words.newCodeLabel(accountLabel(account)));
+  return another;
 }
 
 function codeOf(first: AccountView, className: string) {
@@ -208,12 +269,15 @@ function codeOf(first: AccountView, className: string) {
   const update = (fresh: AccountView | undefined) => {
     if (!fresh) return;
     account = fresh;
-    element.textContent = groupDigits(account.code);
+    const { code } = account;
+    element.textContent = code === "" ? "" : groupDigits(code);
     // Read digit by digit, not as one large number.
-    element.setAttribute("aria-label", [...account.code].join(" "));
+    element.setAttribute("aria-label", [...code].join(" "));
   };
   update(first);
   const timeLeft = () => {
+    // A counter-based code does not end with time.
+    if (account.codeEndsAt === null) return { seconds: null, soon: false };
     const seconds = Math.max(0, Math.ceil((account.codeEndsAt - Date.now()) / 1000));
     return { seconds, soon: seconds <= SOON };
   };
