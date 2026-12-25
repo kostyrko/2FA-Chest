@@ -13,7 +13,10 @@
   },
   "action": { "default_popup": "popup/popup.html" },
   "background": { "service_worker": "background.js", "type": "module" },
-  "permissions": ["storage", "activeTab", "scripting", "alarms", "idle", "offscreen"],
+  "permissions": ["storage", "activeTab", "scripting", "idle", "offscreen"],
+  "commands": {
+    "lock": { "suggested_key": { "default": "Alt+Shift+L" }, "description": "Lock now" }
+  },
   "optional_permissions": ["clipboardWrite"],
   "content_security_policy": {
     "extension_pages": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'none'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"

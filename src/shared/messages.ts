@@ -1,0 +1,106 @@
+import type { NewAccount, Space } from "../core/account";
+import type { Encrypted, VaultHeader } from "../vault/encryption";
+
+/** What a page may know about an account. The secret is not among it. */
+export interface AccountView {
+  id: string;
+  spaceId: string;
+  issuer: string;
+  name: string;
+  pinned: boolean;
+  code: string;
+  nextCode: string;
+  /** Milliseconds since 1970 */
+  codeEndsAt: number;
+  periodSeconds: number;
+}
+
+export interface VaultView {
+  spaces: Space[];
+  accounts: AccountView[];
+}
+
+export type VaultState = "none" | "locked" | "unlocked" | "damaged";
+
+export type ErrorCode =
+  | "locked"
+  | "wrong-password"
+  | "weak-password"
+  | "damaged"
+  | "not-saved"
+  | "already-exists"
+  | "no-vault"
+  | "invalid"
+  | "failed";
+
+export type Reply<T> = { ok: true; value: T } | { ok: false; error: ErrorCode };
+
+/** Commands from the extension's pages to the service worker, each with its answer. */
+export interface PageCommands {
+  state: { request: object; reply: VaultState };
+  setup: { request: { password: string }; reply: null };
+  unlock: { request: { password: string }; reply: null };
+  lock: { request: object; reply: null };
+  /** The user did something, so the time until auto-lock starts again. */
+  touch: { request: object; reply: null };
+  view: { request: object; reply: VaultView };
+  addAccount: { request: { account: NewAccount }; reply: { id: string } };
+}
+
+export interface StoredVault {
+  version: number;
+  sealed: Encrypted;
+}
+
+/** Commands from the service worker to the vault keeper. */
+export interface KeeperCommands {
+  /** The version of the vault in memory, or null while locked. */
+  status: { request: object; reply: { version: number | null } };
+  create: { request: { password: string; autoLockMinutes: number }; reply: VaultHeader };
+  unlock: {
+    request: {
+      password: string;
+      header: unknown;
+      vault: StoredVault;
+      autoLockMinutes: number;
+    };
+    reply: null;
+  };
+  lock: { request: object; reply: null };
+  touch: { request: object; reply: null };
+  view: { request: object; reply: VaultView };
+  /** Works out a change without applying it. `seal`, `verify` and `load` then finish it. */
+  addAccount: { request: { account: NewAccount }; reply: { id: string } };
+  seal: { request: { version: number }; reply: Encrypted };
+  verify: { request: StoredVault; reply: null };
+  load: { request: StoredVault; reply: null };
+}
+
+type Message<To extends string, Commands> = {
+  [Name in keyof Commands]: { to: To; command: Name; request: RequestOf<Commands, Name> };
+}[keyof Commands];
+export type RequestOf<Commands, Name extends keyof Commands> = Commands[Name] extends {
+  request: infer Request;
+}
+  ? Request
+  : never;
+export type ReplyOf<Commands, Name extends keyof Commands> = Commands[Name] extends {
+  reply: infer Value;
+}
+  ? Value
+  : never;
+
+export type PageMessage = Message<"background", PageCommands>;
+export type KeeperMessage = Message<"keeper", KeeperCommands>;
+
+/** Told to every open page, so that it can clear what it shows. */
+export interface LockedNotice {
+  to: "pages";
+  event: "locked";
+}
+
+export type Handlers<Commands> = {
+  [Name in keyof Commands]: (
+    request: RequestOf<Commands, Name>,
+  ) => Promise<ReplyOf<Commands, Name>>;
+};

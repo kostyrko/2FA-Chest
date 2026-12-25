@@ -4,14 +4,7 @@ import manifest from "../../public/manifest.json";
 
 // These lists are a promise to users. Changing one needs a written reason (see CONTRIBUTING.md).
 test("asks only for the agreed permissions", () => {
-  expect(manifest.permissions).toEqual([
-    "storage",
-    "activeTab",
-    "scripting",
-    "alarms",
-    "idle",
-    "offscreen",
-  ]);
+  expect(manifest.permissions).toEqual(["storage", "activeTab", "scripting", "idle", "offscreen"]);
   expect(manifest.optional_permissions).toEqual(["clipboardWrite"]);
 });
 

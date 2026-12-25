@@ -1,0 +1,89 @@
+import { fromBase64 } from "./bytes";
+import type { OtpDigits, OtpHash } from "./otp";
+
+export interface AllowedSite {
+  origin: string;
+  includeSubdomains: boolean;
+}
+
+/** An account as it is kept inside the encrypted vault. */
+export interface Account {
+  id: string;
+  spaceId: string;
+  /** Counter-based accounts arrive with T-022, because their counter needs its own record. */
+  type: "totp";
+  issuer: string;
+  name: string;
+  /** Base64 */
+  secret: string;
+  hash: OtpHash;
+  digits: OtpDigits;
+  periodSeconds: number;
+  sites: AllowedSite[];
+  pinned: boolean;
+  order: number;
+  createdAt: string;
+}
+
+export type NewAccount = Pick<
+  Account,
+  "spaceId" | "type" | "issuer" | "name" | "secret" | "hash" | "digits" | "periodSeconds"
+>;
+
+export interface Space {
+  id: string;
+  name: string;
+  color: string;
+}
+
+export interface VaultData {
+  spaces: Space[];
+  accounts: Account[];
+}
+
+/** The value cannot be used as it is. It is never replaced by a guess. */
+export class InvalidInputError extends Error {
+  override name = "InvalidInputError";
+}
+
+const MAX_TEXT = 200;
+
+/** Copies only the known fields, so nothing unexpected gets into the vault. */
+export function checkNewAccount(value: unknown): NewAccount {
+  const refuse = (what: string): never => {
+    throw new InvalidInputError(`Invalid ${what}`);
+  };
+  if (typeof value !== "object" || value === null) return refuse("account");
+  const { spaceId, type, issuer, name, secret, hash, digits, periodSeconds } =
+    value as Partial<NewAccount>;
+  if (typeof spaceId !== "string") return refuse("space");
+  if (type !== "totp") return refuse("type");
+  if (typeof issuer !== "string" || issuer.length > MAX_TEXT) return refuse("issuer");
+  if (typeof name !== "string" || name.length > MAX_TEXT) return refuse("name");
+  if (`${issuer}${name}`.trim() === "") return refuse("name");
+  if (typeof secret !== "string" || !isSecret(secret)) return refuse("secret");
+  if (hash !== "SHA-1" && hash !== "SHA-256" && hash !== "SHA-512") return refuse("hash");
+  if (digits !== 6 && digits !== 7 && digits !== 8) return refuse("length");
+  if (!Number.isSafeInteger(periodSeconds) || (periodSeconds as number) < 1) {
+    return refuse("period");
+  }
+  return {
+    spaceId,
+    type,
+    issuer,
+    name,
+    secret,
+    hash,
+    digits,
+    periodSeconds: periodSeconds as number,
+  };
+}
+
+function isSecret(base64: string): boolean {
+  try {
+    const { length } = fromBase64(base64);
+    return length > 0 && length <= 1024;
+  } catch {
+    return false;
+  }
+}

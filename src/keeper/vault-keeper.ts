@@ -1,0 +1,240 @@
+import { type Account, checkNewAccount, InvalidInputError, type VaultData } from "../core/account";
+import { fromBase64 } from "../core/bytes";
+import { nextCodeAt, totp } from "../core/otp";
+import { CommandError } from "../shared/errors";
+import type { AccountView, Handlers, KeeperCommands, StoredVault } from "../shared/messages";
+import {
+  type Argon2id,
+  createVaultKey,
+  decryptRecord,
+  encryptRecord,
+  type PasswordCost,
+  unlockVaultKey,
+} from "../vault/encryption";
+import { UNDOABLE } from "../vault/safe-storage";
+
+const MAX_MINUTES = 60;
+const MIN_PASSWORD_LENGTH = 12;
+
+/** What is encrypted as one version of the vault. The change is shown in the undo list. */
+interface VaultVersion {
+  format: 1;
+  savedAt: string;
+  change: { action: "create" | "add-account"; subject: string };
+  data: VaultData;
+}
+
+interface Unlocked {
+  key: CryptoKey;
+  autoLockMilliseconds: number;
+  usedAt: { clock: number; elapsed: number };
+  version: number;
+  current: VaultVersion;
+  pending?: VaultVersion;
+}
+
+export interface KeeperOptions {
+  argon2id: Argon2id;
+  onLock: () => void;
+  /** The computer's clock, in milliseconds since 1970. */
+  clock?: () => number;
+  /** A timer that does not follow changes of the clock. */
+  elapsed?: () => number;
+  cost?: PasswordCost;
+}
+
+/** Holds the vault key while unlocked. Neither the key nor a secret is ever in an answer. */
+export class VaultKeeper implements Handlers<KeeperCommands> {
+  readonly #options: Required<Omit<KeeperOptions, "cost">> & Pick<KeeperOptions, "cost">;
+  #unlocked: Unlocked | undefined;
+  /** Counts locks, so that an unlock still under way when the user locks cannot finish. */
+  #locks = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(options: KeeperOptions) {
+    this.#options = { clock: Date.now, elapsed: () => performance.now(), ...options };
+  }
+
+  status = async () => {
+    this.#lockIfDue();
+    return { version: this.#unlocked?.version ?? null };
+  };
+
+  create: Handlers<KeeperCommands>["create"] = async ({ password, autoLockMinutes }) => {
+    if (password.length < MIN_PASSWORD_LENGTH) throw new CommandError("weak-password");
+    const locks = this.#locks;
+    const { argon2id, cost } = this.#options;
+    const { header, key } = await createVaultKey(password, argon2id, cost);
+    const first = this.#version("create", "", {
+      spaces: [{ id: crypto.randomUUID(), name: "Personal", color: "#2E8B62" }],
+      accounts: [],
+    });
+    this.#open(locks, key, autoLockMinutes, 0, first);
+    this.#required().pending = first;
+    return header;
+  };
+
+  unlock: Handlers<KeeperCommands>["unlock"] = async (request) => {
+    const { password, header, vault, autoLockMinutes } = request;
+    const locks = this.#locks;
+    const key = await unlockVaultKey(header, password, this.#options.argon2id);
+    this.#open(locks, key, autoLockMinutes, vault.version, await this.#read(key, vault));
+    return null;
+  };
+
+  lock = async () => {
+    this.#lock();
+    return null;
+  };
+
+  touch = async () => {
+    this.#use();
+    return null;
+  };
+
+  view = async () => {
+    const { data } = this.#required().current;
+    const now = this.#options.clock();
+    const accounts = await Promise.all(data.accounts.map((account) => viewOf(account, now)));
+    // Calculating takes a moment, and the vault may have been locked meanwhile.
+    this.#required();
+    return { spaces: data.spaces, accounts };
+  };
+
+  addAccount: Handlers<KeeperCommands>["addAccount"] = async (request) => {
+    const unlocked = this.#use();
+    const account = checkNewAccount(request.account);
+    const { data } = unlocked.current;
+    if (!data.spaces.some((space) => space.id === account.spaceId)) {
+      throw new InvalidInputError("Unknown space");
+    }
+    const id = crypto.randomUUID();
+    const added: Account = {
+      ...account,
+      id,
+      sites: [],
+      pinned: false,
+      order: Math.max(0, ...data.accounts.map(({ order }) => order)) + 1,
+      createdAt: new Date(this.#options.clock()).toISOString(),
+    };
+    const subject = [account.issuer, account.name].filter(Boolean).join(", ");
+    unlocked.pending = this.#version("add-account", subject, {
+      ...data,
+      accounts: [...data.accounts, added],
+    });
+    return { id };
+  };
+
+  seal: Handlers<KeeperCommands>["seal"] = async ({ version }) => {
+    const { key, pending } = this.#required();
+    if (!pending) throw new CommandError("failed");
+    return encryptRecord(key, UNDOABLE, version, pending);
+  };
+
+  verify: Handlers<KeeperCommands>["verify"] = async (stored) => {
+    const { key, pending } = this.#required();
+    const found = await this.#read(key, stored);
+    if (!pending || JSON.stringify(found) !== JSON.stringify(pending)) {
+      throw new CommandError("not-saved");
+    }
+    return null;
+  };
+
+  load: Handlers<KeeperCommands>["load"] = async (stored) => {
+    const locks = this.#locks;
+    const current = await this.#read(this.#required().key, stored);
+    const unlocked = this.#required();
+    if (locks !== this.#locks) throw new CommandError("locked");
+    unlocked.version = stored.version;
+    unlocked.current = current;
+    delete unlocked.pending;
+    return null;
+  };
+
+  #open(
+    locks: number,
+    key: CryptoKey,
+    autoLockMinutes: number,
+    version: number,
+    current: VaultVersion,
+  ): void {
+    if (locks !== this.#locks) throw new CommandError("locked");
+    // The setting is stored unencrypted, so the longest time is enforced here as well.
+    const minutes = autoLockMinutes > 0 ? Math.min(autoLockMinutes, MAX_MINUTES) : 1;
+    this.#unlocked = {
+      key,
+      autoLockMilliseconds: minutes * 60_000,
+      usedAt: this.#now(),
+      version,
+      current,
+    };
+    this.#use();
+  }
+
+  #now() {
+    return { clock: this.#options.clock(), elapsed: this.#options.elapsed() };
+  }
+
+  #lock(): void {
+    this.#locks++;
+    clearTimeout(this.#timer);
+    if (!this.#unlocked) return;
+    this.#unlocked = undefined;
+    this.#options.onLock();
+  }
+
+  /**
+   * Checked before every answer, because timers stand still while the computer sleeps.
+   * The second timer catches a clock that was set back, which would otherwise add time.
+   */
+  #lockIfDue(): void {
+    if (!this.#unlocked) return;
+    const { usedAt, autoLockMilliseconds } = this.#unlocked;
+    const now = this.#now();
+    const idle = Math.max(now.clock - usedAt.clock, now.elapsed - usedAt.elapsed);
+    if (idle >= autoLockMilliseconds) {
+      this.#lock();
+      return;
+    }
+    // Set again each time, because a timer can fire a little early.
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => this.#lockIfDue(), autoLockMilliseconds - idle);
+  }
+
+  #required(): Unlocked {
+    this.#lockIfDue();
+    if (!this.#unlocked) throw new CommandError("locked");
+    return this.#unlocked;
+  }
+
+  #use(): Unlocked {
+    const unlocked = this.#required();
+    unlocked.usedAt = this.#now();
+    this.#lockIfDue();
+    return unlocked;
+  }
+
+  #version(
+    action: VaultVersion["change"]["action"],
+    subject: string,
+    data: VaultData,
+  ): VaultVersion {
+    const savedAt = new Date(this.#options.clock()).toISOString();
+    return { format: 1, savedAt, change: { action, subject }, data };
+  }
+
+  async #read(key: CryptoKey, { version, sealed }: StoredVault): Promise<VaultVersion> {
+    const content = (await decryptRecord(key, UNDOABLE, version, sealed)) as VaultVersion;
+    // Only a newer 2FA Chest could have written this, since the content is authentic.
+    if (content.format !== 1) throw new CommandError("failed");
+    return content;
+  }
+}
+
+async function viewOf(account: Account, now: number): Promise<AccountView> {
+  const { id, spaceId, issuer, name, pinned, hash, digits, periodSeconds } = account;
+  const settings = { secret: fromBase64(account.secret), hash, digits, periodSeconds };
+  const codeEndsAt = nextCodeAt(periodSeconds, now);
+  const [code, nextCode] = await Promise.all([totp(settings, now), totp(settings, codeEndsAt)]);
+  return { id, spaceId, issuer, name, pinned, code, nextCode, codeEndsAt, periodSeconds };
+}

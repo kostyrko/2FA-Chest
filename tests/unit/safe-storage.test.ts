@@ -1,34 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { DamagedDataError } from "../../src/vault/encryption";
-import {
-  type Change,
-  NotSavedError,
-  SafeStorage,
-  type StorageArea,
-  UNDO_LIMIT,
-} from "../../src/vault/safe-storage";
-
-/** Storage in memory that can stop, like a closed browser, or fail, like a full disk. */
-class TestArea implements StorageArea {
-  data: Record<string, unknown> = {};
-  writes = 0;
-  /** Runs at each write or removal. `apply` carries out the operation. */
-  onWrite: (count: number, apply: () => void) => void = (_, apply) => apply();
-
-  async get(keys: string[] | null) {
-    const wanted = keys ?? Object.keys(this.data);
-    const found = wanted.filter((key) => key in this.data).map((key) => [key, this.data[key]]);
-    return structuredClone(Object.fromEntries(found));
-  }
-  async set(items: Record<string, unknown>) {
-    this.onWrite(++this.writes, () => Object.assign(this.data, structuredClone(items)));
-  }
-  async remove(keys: string[]) {
-    this.onWrite(++this.writes, () => {
-      for (const key of keys) delete this.data[key];
-    });
-  }
-}
+import { type Change, NotSavedError, SafeStorage, UNDO_LIMIT } from "../../src/vault/safe-storage";
+import { TestArea } from "../support/vault";
 
 const change = (name: string, content: string): Change => ({
   name,

@@ -2,7 +2,6 @@ import { argon2id as nobleArgon2id } from "@noble/hashes/argon2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { expect, test } from "vitest";
 import {
-  type Argon2id,
   changePassword,
   createVaultKey,
   DamagedDataError,
@@ -12,15 +11,9 @@ import {
   unlockVaultKey,
   WrongPasswordError,
 } from "../../src/vault/encryption";
+import { argon2id, QUICK_COST as cost, PASSWORD as password } from "../support/vault";
 import format1 from "./vault-format-1.json";
 
-const argon2id: Argon2id = async (password, salt, { memoryKiB, passes, lanes }, length) =>
-  new Uint8Array(
-    nobleArgon2id(password, salt, { m: memoryKiB, t: passes, p: lanes, dkLen: length }),
-  );
-/** The weakest allowed settings, to keep the tests quick. */
-const cost = { memoryKiB: 19 * 1024, passes: 2, lanes: 1 };
-const password = "invented test password";
 const content = { accounts: [{ issuer: "Example", name: "zażółć" }] };
 
 /** Changes one character of base64 without making it invalid. */

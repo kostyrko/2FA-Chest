@@ -8,6 +8,7 @@ export default defineConfig({
   publicDir: "../public",
   // Relative paths, because the extension's address differs per installation.
   base: "./",
+  worker: { format: "es", rollupOptions: { output: { entryFileNames: "[name].js" } } },
   build: {
     outDir: "../dist",
     emptyOutDir: true,
