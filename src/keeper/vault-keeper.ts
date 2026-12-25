@@ -6,13 +6,15 @@ import {
   InvalidInputError,
   type VaultData,
 } from "../core/account";
-import { fromBase64 } from "../core/bytes";
+import { type Bytes, fromBase64 } from "../core/bytes";
 import { nextCodeAt, totp } from "../core/otp";
+import { readRecoveryKey } from "../core/recovery-key";
 import { CommandError } from "../shared/errors";
 import type { AccountView, Handlers, KeeperCommands, StoredVault } from "../shared/messages";
 import { MIN_PASSWORD_LENGTH } from "../shared/password-rules";
 import {
   type Argon2id,
+  changeLocks,
   createVaultKey,
   decryptRecord,
   encryptRecord,
@@ -70,11 +72,17 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     return { version: this.#unlocked?.version ?? null };
   };
 
-  create: Handlers<KeeperCommands>["create"] = async ({ password, autoLockMinutes }) => {
+  create: Handlers<KeeperCommands>["create"] = async (request) => {
+    const { password, recoveryKey, autoLockMinutes } = request;
     if (password.length < MIN_PASSWORD_LENGTH) throw new CommandError("weak-password");
     const locks = this.#locks;
     const { argon2id, cost } = this.#options;
-    const { header, key } = await createVaultKey(password, argon2id, cost);
+    const { header, key } = await createVaultKey(
+      password,
+      argon2id,
+      cost,
+      recoveryKey === undefined ? undefined : await recoveryKeyFrom(recoveryKey),
+    );
     const first = this.#version("create", "", {
       spaces: [{ id: crypto.randomUUID(), name: "Personal", color: "#2E8B62" }],
       accounts: [],
@@ -87,9 +95,30 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   unlock: Handlers<KeeperCommands>["unlock"] = async (request) => {
     const { password, header, vault, autoLockMinutes } = request;
     const locks = this.#locks;
-    const key = await unlockVaultKey(header, password, this.#options.argon2id);
+    const key = await unlockVaultKey(header, { password }, this.#options.argon2id);
     this.#open(locks, key, autoLockMinutes, vault.version, await this.#read(key, vault));
     return null;
+  };
+
+  checkRecoveryKey: Handlers<KeeperCommands>["checkRecoveryKey"] = async (request) => {
+    const recoveryKey = await recoveryKeyFrom(request.recoveryKey);
+    await unlockVaultKey(request.header, { recoveryKey }, this.#options.argon2id);
+    return null;
+  };
+
+  recover: Handlers<KeeperCommands>["recover"] = async (request) => {
+    const { header, vault, newPassword, autoLockMinutes } = request;
+    if (newPassword.length < MIN_PASSWORD_LENGTH) throw new CommandError("weak-password");
+    const locks = this.#locks;
+    const changed = await changeLocks(
+      header,
+      { recoveryKey: await recoveryKeyFrom(request.recoveryKey) },
+      { password: newPassword, recoveryKey: await recoveryKeyFrom(request.newRecoveryKey) },
+      this.#options.argon2id,
+    );
+    const current = await this.#read(changed.key, vault);
+    this.#open(locks, changed.key, autoLockMinutes, vault.version, current);
+    return changed.header;
   };
 
   lock = async () => {
@@ -276,6 +305,12 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     if (content.format !== 1) throw new CommandError("failed");
     return content;
   }
+}
+
+async function recoveryKeyFrom(text: string): Promise<Bytes> {
+  const key = await readRecoveryKey(text);
+  if (!key) throw new InvalidInputError("Invalid recovery key");
+  return key;
 }
 
 function find(data: VaultData, id: string): Account {

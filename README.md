@@ -24,6 +24,8 @@ To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpa
 | `src/keeper`     | Hidden page that holds the vault key while unlocked |
 | `src/popup`      | The popup                                           |
 | `src/setup`      | First-time setup                                    |
+| `src/recovery`   | Getting back in with the recovery key               |
+| `src/locks`      | Choosing a password, showing a recovery key         |
 | `src/account`    | The page to edit or delete an account               |
 | `src/core`       | Codes and setup links, without the browser          |
 | `src/vault`      | Encryption and safe saving                          |

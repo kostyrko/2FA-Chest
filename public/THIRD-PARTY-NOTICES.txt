@@ -162,7 +162,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 ========================================================================
-Words for suggested passphrases (src/setup/words.json)
+Words for suggested passphrases (src/locks/words.json)
 ========================================================================
 
 The large word list of the Electronic Frontier Foundation, by Joseph Bonneau:

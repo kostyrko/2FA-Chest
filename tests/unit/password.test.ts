@@ -1,7 +1,7 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { suggestPassphrase } from "../../src/setup/passphrase";
-import { judgePassword } from "../../src/setup/strength";
-import words from "../../src/setup/words.json";
+import { suggestPassphrase } from "../../src/locks/passphrase";
+import { judgePassword } from "../../src/locks/strength";
+import words from "../../src/locks/words.json";
 
 afterEach(() => vi.restoreAllMocks());
 

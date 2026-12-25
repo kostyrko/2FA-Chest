@@ -4,18 +4,23 @@ import { expect, test } from "./extension";
 /** Invented, and strong enough for setup to accept it. */
 const PASSWORD = "wobbly kettle under purple tax";
 
-const address = (extensionId: string, page: "popup" | "setup") =>
+const address = (extensionId: string, page: "popup" | "setup" | "recovery") =>
   `chrome-extension://${extensionId}/${page}/${page}.html`;
 
-async function setUp(page: Page, extensionId: string) {
+/** Creates a vault through the screens, and returns its recovery key. */
+async function setUp(page: Page, extensionId: string): Promise<string> {
   await page.goto(address(extensionId, "setup"));
   await page.getByRole("button", { name: "Use my own password" }).click();
   await page.getByLabel("Your password").fill(PASSWORD);
   await page.getByLabel("The same password again").fill(PASSWORD);
   await page.getByRole("button", { name: "Continue" }).click();
+  const key = (await page.locator(".recovery-key").textContent()) ?? "";
+  await page.getByLabel("I have printed it").check();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByLabel("I have stored my password").check();
   await page.getByRole("button", { name: "Create the vault" }).click();
   await expect(page.getByRole("heading", { name: "Your vault is ready" })).toBeVisible();
+  return key;
 }
 
 test("installing opens setup, and nothing is stored before it is finished", async ({ context }) => {
@@ -23,7 +28,10 @@ test("installing opens setup, and nothing is stored before it is finished", asyn
   await expect.poll(() => context.pages().some(isSetup)).toBe(true);
   const page = context.pages().find(isSetup) as Page;
   await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: "Continue without a recovery key" }).click();
   await expect(page.getByRole("heading", { name: "Good to know" })).toBeVisible();
+  await expect(page.getByText("You chose no recovery key.")).toBeVisible();
   expect(await page.evaluate(() => chrome.storage.local.get(null))).toEqual({});
 });
 
@@ -43,6 +51,7 @@ test("setup with the suggested passphrase, which then unlocks", async ({
   await page.getByRole("button", { name: "Back" }).click();
   await expect(passphrase).toHaveText(chosen);
   await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue without a recovery key" }).click();
   const create = page.getByRole("button", { name: "Create the vault" });
   await expect(create).toBeDisabled();
   await page.getByLabel("I have stored my password").check();
@@ -122,4 +131,51 @@ test("a damaged vault is reported and left alone", async ({ context, extensionId
   await page.goto(address(extensionId, "setup"));
   await expect(page.getByText("Your vault could not be read")).toBeVisible();
   expect(await page.evaluate(() => chrome.storage.local.get(null))).toEqual(before);
+});
+
+test("a forgotten password is replaced with the recovery key", async ({ context, extensionId }) => {
+  test.setTimeout(30_000);
+  const page = await context.newPage();
+  const key = await setUp(page, extensionId);
+  const popup = await context.newPage();
+  await popup.goto(address(extensionId, "popup"));
+  await popup.getByRole("button", { name: "Lock now" }).click();
+  const opening = context.waitForEvent("page");
+  await popup.getByRole("button", { name: "Forgot your password?" }).click();
+  const recovery = await opening;
+
+  const field = recovery.getByLabel("Recovery key");
+  const next = recovery.getByRole("button", { name: "Continue", exact: true });
+  await field.fill(key.slice(0, -1));
+  await next.click();
+  await expect(recovery.getByText("Something is mistyped.")).toBeVisible();
+  await field.fill(key.toLowerCase().replaceAll("-", " "));
+  await next.click();
+  await expect(recovery.getByRole("heading", { name: "Choose a password" })).toBeVisible();
+  const password = (await recovery.locator(".passphrase").textContent()) ?? "";
+  await next.click();
+  const newKey = (await recovery.locator(".recovery-key").textContent()) ?? "";
+  expect(newKey).not.toBe(key);
+
+  // On paper, there are only the title, what the key is for, and the key.
+  await recovery.emulateMedia({ media: "print" });
+  await expect(recovery.locator("main > :visible")).toHaveCount(3);
+  await recovery.emulateMedia({ media: "screen" });
+
+  await recovery.getByLabel("I have printed it").check();
+  await recovery.getByRole("button", { name: "Save and unlock" }).click();
+  await expect(recovery.getByRole("heading", { name: "You're back in" })).toBeVisible();
+  await expect(recovery.locator("main")).not.toContainText(newKey);
+
+  const reopened = await context.newPage();
+  await reopened.goto(address(extensionId, "popup"));
+  await reopened.getByRole("button", { name: "Lock now" }).click();
+  await reopened.getByLabel("Password").fill(password);
+  await reopened.keyboard.press("Enter");
+  await expect(reopened.getByText("No accounts yet.")).toBeVisible();
+
+  await recovery.goto(address(extensionId, "recovery"));
+  await field.fill(key);
+  await next.click();
+  await expect(recovery.getByText("replaced by a newer one")).toBeVisible();
 });

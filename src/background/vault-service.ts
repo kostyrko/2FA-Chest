@@ -7,7 +7,12 @@ import type {
   RequestOf,
   StoredVault,
 } from "../shared/messages";
-import { DamagedDataError, type Encrypted } from "../vault/encryption";
+import {
+  DamagedDataError,
+  type Encrypted,
+  hasRecoveryKey,
+  type VaultHeader,
+} from "../vault/encryption";
 import { type Change, type SafeStorage, UNDOABLE } from "../vault/safe-storage";
 import type { DeviceSettings } from "./device-settings";
 
@@ -28,6 +33,11 @@ export type AskKeeper = <Name extends keyof KeeperCommands>(
   request: RequestOf<KeeperCommands, Name>,
 ) => Promise<ReplyOf<KeeperCommands, Name>>;
 
+interface Stored {
+  header: unknown;
+  vault: StoredVault;
+}
+
 export interface ServiceOptions {
   storage: SafeStorage;
   askKeeper: AskKeeper;
@@ -47,40 +57,32 @@ export class VaultService implements Handlers<PageCommands> {
   }
 
   state: Handlers<PageCommands>["state"] = async () => {
+    const closed = { waitUntil: null, hasRecoveryKey: false };
+    let stored: Stored | undefined;
     try {
-      if (!(await this.#stored())) return { vault: "none", waitUntil: null };
+      stored = await this.#stored();
     } catch (error) {
-      if (error instanceof DamagedDataError) return { vault: "damaged", waitUntil: null };
+      if (error instanceof DamagedDataError) return { vault: "damaged", ...closed };
       throw error;
     }
+    if (!stored) return { vault: "none", ...closed };
     const { version } = await this.#options.askKeeper("status", {});
-    if (version !== null) return { vault: "unlocked", waitUntil: null };
-    return { vault: "locked", waitUntil: await this.#waitUntil() };
+    return {
+      vault: version === null ? "locked" : "unlocked",
+      waitUntil: version === null ? await this.#waitUntil() : null,
+      hasRecoveryKey: hasRecoveryKey(stored.header),
+    };
   };
 
-  setup: Handlers<PageCommands>["setup"] = ({ password }) =>
+  setup: Handlers<PageCommands>["setup"] = (request) =>
     this.#inTurn(async () => {
       if (await this.#stored()) throw new CommandError("already-exists");
       const { askKeeper, device } = this.#options;
       const header = await askKeeper("create", {
-        password,
+        ...request,
         autoLockMinutes: await device.autoLockMinutes(),
       });
-      const headerChange: Change = {
-        name: HEADER,
-        make: async () => header,
-        check: async (stored) => {
-          // The order of fields may differ after storage, so each one is compared.
-          if (!sameContent(stored, header)) throw new CommandError("not-saved");
-        },
-      };
-      try {
-        await this.#save([headerChange]);
-      } catch (error) {
-        // Without a saved vault there must be nothing that looks unlocked.
-        await this.lock({});
-        throw error;
-      }
+      await this.#saveHeader(header, (change) => this.#save([change]));
       return null;
     });
 
@@ -101,6 +103,27 @@ export class VaultService implements Handlers<PageCommands> {
         if (!isWrong) await device.setAttempts(before);
         throw error;
       }
+      await device.setAttempts({ wrong: 0, at: 0 });
+      return null;
+    });
+
+  checkRecoveryKey: Handlers<PageCommands>["checkRecoveryKey"] = ({ recoveryKey }) =>
+    this.#inTurn(async () => {
+      const stored = await this.#stored();
+      if (!stored) throw new CommandError("no-vault");
+      const { header } = stored;
+      return this.#options.askKeeper("checkRecoveryKey", { recoveryKey, header });
+    });
+
+  /** The waits after wrong passwords don't apply, because a recovery key cannot be guessed. */
+  recover: Handlers<PageCommands>["recover"] = (request) =>
+    this.#inTurn(async () => {
+      const stored = await this.#stored();
+      if (!stored) throw new CommandError("no-vault");
+      const { askKeeper, device, storage } = this.#options;
+      const autoLockMinutes = await device.autoLockMinutes();
+      const header = await askKeeper("recover", { ...request, ...stored, autoLockMinutes });
+      await this.#saveHeader(header, (change) => storage.save([change]));
       await device.setAttempts({ wrong: 0, at: 0 });
       return null;
     });
@@ -155,7 +178,7 @@ export class VaultService implements Handlers<PageCommands> {
     return until > now ? until : null;
   }
 
-  async #stored(): Promise<{ header: unknown; vault: StoredVault } | undefined> {
+  async #stored(): Promise<Stored | undefined> {
     const { storage } = this.#options;
     const header = await storage.read(HEADER);
     const vault = await storage.read(UNDOABLE);
@@ -165,6 +188,23 @@ export class VaultService implements Handlers<PageCommands> {
       header: header.content,
       vault: { version: vault.version, sealed: vault.content as Encrypted },
     };
+  }
+
+  async #saveHeader(header: VaultHeader, save: (change: Change) => Promise<void>) {
+    try {
+      await save({
+        name: HEADER,
+        make: async () => header,
+        check: async (stored) => {
+          // The order of fields may differ after storage, so each one is compared.
+          if (!sameContent(stored, header)) throw new CommandError("not-saved");
+        },
+      });
+    } catch (error) {
+      // Nothing may look unlocked with a password that was never saved.
+      await this.lock({});
+      throw error;
+    }
   }
 
   /** Saves the change that the keeper has prepared, together with any others given. */

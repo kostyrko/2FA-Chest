@@ -43,6 +43,7 @@ export type VaultState = "none" | "locked" | "unlocked" | "damaged";
 export type ErrorCode =
   | "locked"
   | "wrong-password"
+  | "wrong-recovery-key"
   | "weak-password"
   | "wait"
   | "damaged"
@@ -59,12 +60,25 @@ export interface StateView {
   vault: VaultState;
   /** After wrong passwords: when the next attempt is allowed. Milliseconds since 1970. */
   waitUntil: number | null;
+  hasRecoveryKey: boolean;
+}
+
+/** Everything needed to get back in without the old password, so it happens in one step. */
+export interface RecoverRequest {
+  recoveryKey: string;
+  newPassword: string;
+  /** Replaces the key that was used. */
+  newRecoveryKey: string;
 }
 
 /** Commands from the extension's pages to the service worker, each with its answer. */
 export interface PageCommands {
   state: { request: object; reply: StateView };
-  setup: { request: { password: string }; reply: null };
+  /** Without a recovery key if the user chose to have none. */
+  setup: { request: { password: string; recoveryKey?: string }; reply: null };
+  /** Fails unless this is the vault's recovery key. Nothing is unlocked. */
+  checkRecoveryKey: { request: { recoveryKey: string }; reply: null };
+  recover: { request: RecoverRequest; reply: null };
   unlock: { request: { password: string }; reply: null };
   lock: { request: object; reply: null };
   /** The user did something, so the time until auto-lock starts again. */
@@ -86,7 +100,16 @@ export interface StoredVault {
 export interface KeeperCommands {
   /** The version of the vault in memory, or null while locked. */
   status: { request: object; reply: { version: number | null } };
-  create: { request: { password: string; autoLockMinutes: number }; reply: VaultHeader };
+  create: {
+    request: { password: string; recoveryKey?: string; autoLockMinutes: number };
+    reply: VaultHeader;
+  };
+  checkRecoveryKey: { request: { recoveryKey: string; header: unknown }; reply: null };
+  /** Unlocks, and returns the header with the new locks for saving. */
+  recover: {
+    request: RecoverRequest & { header: unknown; vault: StoredVault; autoLockMinutes: number };
+    reply: VaultHeader;
+  };
   unlock: {
     request: {
       password: string;

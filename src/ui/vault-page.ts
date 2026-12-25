@@ -76,6 +76,15 @@ function showLocked(waitUntil: number | null, problem = ""): void {
     h("h1", {}, words.title),
     password.box,
     unlock,
+    button(
+      words.forgot,
+      async () => {
+        // In a tab, because the popup closes when the user looks up the key elsewhere.
+        await chrome.tabs.create({ url: chrome.runtime.getURL("recovery/recovery.html") });
+        window.close();
+      },
+      "link",
+    ),
   );
   form.addEventListener("submit", async (event) => {
     event.preventDefault();
