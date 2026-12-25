@@ -2,7 +2,7 @@
 
 A Chrome extension that keeps two-step login codes in an encrypted vault and fills them only on the right site. Workbench, a mode for testers, adds checks for how a login handles expired, early and reused codes.
 
-**Status: early development. It cannot store codes yet. Do not rely on it for real accounts.**
+**Status: early development. There is no backup yet, and test vaults will not carry over to the store version. Do not rely on it for real accounts.**
 
 ## Develop
 
@@ -23,6 +23,9 @@ To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpa
 | `src/background` | Service worker: storage, filling                    |
 | `src/keeper`     | Hidden page that holds the vault key while unlocked |
 | `src/popup`      | The popup                                           |
+| `src/setup`      | First-time setup                                    |
+| `src/core`       | Codes and setup links, without the browser          |
+| `src/vault`      | Encryption and safe saving                          |
 | `tests`          | Unit tests and browser tests                        |
 | `trials`         | Experiments that answer one technical question each |
 | `docs/decisions` | Technical decisions and their reasons               |

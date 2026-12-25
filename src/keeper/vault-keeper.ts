@@ -95,7 +95,9 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   view = async () => {
     const { data } = this.#required().current;
     const now = this.#options.clock();
-    const accounts = await Promise.all(data.accounts.map((account) => viewOf(account, now)));
+    const accounts = await Promise.all(
+      inOrder(data.accounts).map((account) => viewOf(account, now)),
+    );
     // Calculating takes a moment, and the vault may have been locked meanwhile.
     this.#required();
     return { spaces: data.spaces, accounts };
@@ -107,6 +109,11 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const { data } = unlocked.current;
     if (!data.spaces.some((space) => space.id === account.spaceId)) {
       throw new InvalidInputError("Unknown space");
+    }
+    const same = data.accounts.find(({ secret }) => secret === account.secret);
+    if (same && request.evenIfDuplicate !== true) {
+      const space = data.spaces.find(({ id }) => id === same.spaceId)?.name ?? "";
+      return { duplicateOf: { issuer: same.issuer, name: same.name, space } };
     }
     const id = crypto.randomUUID();
     const added: Account = {
@@ -122,7 +129,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       ...data,
       accounts: [...data.accounts, added],
     });
-    return { id };
+    return { added: id };
   };
 
   seal: Handlers<KeeperCommands>["seal"] = async ({ version }) => {
@@ -230,6 +237,10 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     return content;
   }
 }
+
+/** Pinned accounts first, and then the newest. */
+const inOrder = (accounts: Account[]) =>
+  accounts.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.order - a.order);
 
 async function viewOf(account: Account, now: number): Promise<AccountView> {
   const { id, spaceId, issuer, name, pinned, hash, digits, periodSeconds } = account;

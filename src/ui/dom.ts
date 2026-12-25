@@ -23,6 +23,8 @@ let fields = 0;
 export function field(label: string, input: HTMLInputElement, beside?: HTMLElement) {
   const id = `field-${++fields}`;
   input.id = id;
+  // Chrome can send text to Google to check its spelling, and this may be a secret.
+  input.spellcheck = false;
   const message = h("p", { id: `${id}-message`, className: "error" });
   message.setAttribute("role", "alert");
   input.setAttribute("aria-describedby", message.id);

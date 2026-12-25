@@ -3,14 +3,19 @@ import type { LockedNotice } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { button, field, h } from "../ui/dom";
 import { text } from "../ui/text.en";
+import { accountList } from "./account-list";
+import { addAccount } from "./add-account";
 
 const app = document.querySelector("#app") as HTMLElement;
 let waiting: ReturnType<typeof setInterval> | undefined;
+let touchedAt = 0;
 
 function show(...content: Node[]): void {
   clearInterval(waiting);
   app.replaceChildren(...content);
 }
+
+const openList = async () => show(await accountList(() => show(addAccount(openList))));
 
 async function refresh(): Promise<void> {
   const { vault, waitUntil } = await askBackground("state", {});
@@ -22,7 +27,7 @@ async function refresh(): Promise<void> {
   else {
     // Opening the popup is an action of the user.
     await askBackground("touch", {});
-    showList();
+    await openList();
   }
 }
 
@@ -51,7 +56,7 @@ function showLocked(waitUntil: number | null, problem = ""): void {
     password.say("");
     try {
       await askBackground("unlock", { password: input.value });
-      showList();
+      await openList();
     } catch (error) {
       const code = error instanceof CommandError ? error.code : "failed";
       if (code === "damaged") return showDamaged();
@@ -76,25 +81,6 @@ function showLocked(waitUntil: number | null, problem = ""): void {
   }
 }
 
-function showList(): void {
-  const lock = button(text.list.lock, () => askBackground("lock", {}));
-  show(
-    h(
-      "header",
-      { className: "row" },
-      h("strong", {}, text.appName),
-      h("span", { className: "spacer" }),
-      lock,
-    ),
-    h(
-      "div",
-      { className: "panel empty" },
-      h("p", {}, text.list.empty),
-      h("p", { className: "quiet" }, text.list.emptyHint),
-    ),
-  );
-}
-
 function showDamaged(): void {
   show(
     h(
@@ -114,5 +100,15 @@ function messageFor(code: string): string {
 chrome.runtime.onMessage.addListener((message: Partial<LockedNotice>) => {
   if (message.to === "pages" && message.event === "locked") showLocked(null);
 });
+
+// Working in the popup keeps the vault open. Looking at it does not.
+for (const kind of ["pointerdown", "keydown"]) {
+  addEventListener(kind, () => {
+    if (Date.now() - touchedAt < 10_000) return;
+    touchedAt = Date.now();
+    // Fails while locked, and then there is nothing to keep open.
+    askBackground("touch", {}).catch(() => {});
+  });
+}
 
 refresh().catch(() => show(h("div", { className: "panel" }, h("p", {}, text.errors.other))));

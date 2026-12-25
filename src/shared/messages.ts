@@ -20,6 +20,15 @@ export interface VaultView {
   accounts: AccountView[];
 }
 
+export interface AddRequest {
+  account: NewAccount;
+  /** Set after the user was told that this secret is already in the vault. */
+  evenIfDuplicate?: boolean;
+}
+
+export type AddReply =
+  { added: string } | { duplicateOf: { issuer: string; name: string; space: string } };
+
 export type VaultState = "none" | "locked" | "unlocked" | "damaged";
 
 export type ErrorCode =
@@ -51,7 +60,7 @@ export interface PageCommands {
   /** The user did something, so the time until auto-lock starts again. */
   touch: { request: object; reply: null };
   view: { request: object; reply: VaultView };
-  addAccount: { request: { account: NewAccount }; reply: { id: string } };
+  addAccount: { request: AddRequest; reply: AddReply };
 }
 
 export interface StoredVault {
@@ -77,7 +86,7 @@ export interface KeeperCommands {
   touch: { request: object; reply: null };
   view: { request: object; reply: VaultView };
   /** Works out a change without applying it. `seal`, `verify` and `load` then finish it. */
-  addAccount: { request: { account: NewAccount }; reply: { id: string } };
+  addAccount: { request: AddRequest; reply: AddReply };
   seal: { request: { version: number }; reply: Encrypted };
   verify: { request: StoredVault; reply: null };
   load: { request: StoredVault; reply: null };
