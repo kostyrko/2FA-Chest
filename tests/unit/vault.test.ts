@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { type AskKeeper, VaultService } from "../../src/background/vault-service";
+import { DeviceSettings } from "../../src/background/device-settings";
+import { type AskKeeper, VaultService, waitAfter } from "../../src/background/vault-service";
 import { VaultKeeper } from "../../src/keeper/vault-keeper";
 import { CommandError, errorCode } from "../../src/shared/errors";
 import { SafeStorage } from "../../src/vault/safe-storage";
@@ -10,13 +11,13 @@ const MINUTE = 60_000;
 /** The service worker and the keeper page, joined without a browser. */
 class TestExtension {
   area = new TestArea();
-  minutes = 5;
   clock = 59_000;
   elapsed = 0;
   notices = 0;
   /** Every answer that left the keeper. */
   answers: unknown[] = [];
   beforeAnswer: (command: string) => Promise<void> = async () => {};
+  device = new DeviceSettings(new TestArea());
   keeper = this.newKeeper();
   service = this.newService();
 
@@ -45,7 +46,7 @@ class TestExtension {
     return new VaultService({
       storage: new SafeStorage(this.area),
       askKeeper,
-      autoLockMinutes: async () => this.minutes,
+      device: this.device,
     });
   }
 
@@ -77,20 +78,20 @@ afterEach(async () => {
 
 test("set up, add an account, lock and unlock", async () => {
   const { service } = extension;
-  expect(await service.state({})).toBe("none");
+  expect(await service.state({})).toMatchObject({ vault: "none" });
   expect(await codeOf(service.unlock({ password: PASSWORD }))).toBe("no-vault");
   await service.setup({ password: PASSWORD });
-  expect(await service.state({})).toBe("unlocked");
+  expect(await service.state({})).toMatchObject({ vault: "unlocked" });
   expect((await service.view({})).spaces).toMatchObject([{ name: "Personal" }]);
   await extension.add();
 
   await service.lock({});
-  expect(await service.state({})).toBe("locked");
+  expect(await service.state({})).toMatchObject({ vault: "locked" });
   expect(await codeOf(service.view({}))).toBe("locked");
   expect(await codeOf(service.touch({}))).toBe("locked");
   expect(await codeOf(service.addAccount({ account: newAccount("") }))).toBe("locked");
   expect(await codeOf(service.unlock({ password: "not the password" }))).toBe("wrong-password");
-  expect(await service.state({})).toBe("locked");
+  expect(await service.state({})).toMatchObject({ vault: "locked" });
 
   await service.unlock({ password: PASSWORD });
   const { accounts } = await service.view({});
@@ -126,7 +127,7 @@ test("a second setup never replaces a vault", async () => {
   expect(await codeOf(service.setup({ password: "another password" }))).toBe("already-exists");
   delete area.data["record:header:1"];
   const damaged = structuredClone(area.data);
-  expect(await service.state({})).toBe("damaged");
+  expect(await service.state({})).toMatchObject({ vault: "damaged" });
   expect(await codeOf(service.setup({ password: "another password" }))).toBe("damaged");
   expect(area.data).toEqual(damaged);
   expect(before).not.toEqual(damaged);
@@ -139,7 +140,7 @@ test("a setup that could not be saved leaves nothing unlocked", async () => {
   expect(await codeOf(extension.service.setup({ password: PASSWORD }))).toBe("not-saved");
   extension.area.onWrite = (_, apply) => apply();
   expect(await extension.keeper.status()).toEqual({ version: null });
-  expect(await extension.service.state({})).toBe("none");
+  expect(await extension.service.state({})).toMatchObject({ vault: "none" });
 });
 
 test("short passwords and unusable accounts are refused", async () => {
@@ -202,7 +203,7 @@ describe("locking", () => {
     const unlocking = codeOf(extension.keeper.unlock(await unlockRequest()));
     await extension.keeper.lock();
     expect(await unlocking).toBe("locked");
-    expect(await service.state({})).toBe("locked");
+    expect(await service.state({})).toMatchObject({ vault: "locked" });
   });
 
   async function unlockRequest() {
@@ -247,7 +248,7 @@ describe("locking", () => {
     extension.wait(4 * MINUTE);
     await service.touch({});
     extension.wait(4 * MINUTE);
-    expect(await service.state({})).toBe("unlocked");
+    expect(await service.state({})).toMatchObject({ vault: "unlocked" });
   });
 
   test("the key goes when the time is up, even if nobody asks", async () => {
@@ -285,18 +286,72 @@ describe("locking", () => {
   });
 
   test("a changed setting cannot keep the vault open for more than an hour", async () => {
-    extension.minutes = 100_000;
-    await extension.service.setup({ password: PASSWORD });
+    await extension.keeper.create({ password: PASSWORD, autoLockMinutes: 100_000 });
     extension.wait(60 * MINUTE);
-    expect(await extension.service.state({})).toBe("locked");
+    expect(await extension.keeper.status()).toEqual({ version: null });
   });
 
   test("a keeper page that Chrome closed counts as locked", async () => {
     await extension.service.setup({ password: PASSWORD });
     await extension.add();
     extension.keeper = extension.newKeeper();
-    expect(await extension.service.state({})).toBe("locked");
+    expect(await extension.service.state({})).toMatchObject({ vault: "locked" });
     await extension.service.unlock({ password: PASSWORD });
     expect((await extension.service.view({})).accounts).toHaveLength(1);
   });
+});
+
+describe("wrong passwords", () => {
+  const wrong = () => codeOf(extension.service.unlock({ password: "not the password" }));
+
+  test("make each further attempt wait longer, up to five minutes", () => {
+    const seconds = [0, 1, 2, 3, 4, 5, 8, 9, 10, 5000].map((count) => waitAfter(count) / 1000);
+    expect(seconds).toEqual([0, 0, 0, 5, 10, 20, 160, 300, 300, 300]);
+  });
+
+  test("the wait survives a restart, blocks the right password, and ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    await service.lock({});
+    for (let attempt = 0; attempt < 3; attempt++) expect(await wrong()).toBe("wrong-password");
+
+    extension.service = extension.newService();
+    expect(await extension.service.state({})).toEqual({ vault: "locked", waitUntil: 1_005_000 });
+    expect(await codeOf(extension.service.unlock({ password: PASSWORD }))).toBe("wait");
+
+    // Setting the clock back must not lock the user out for longer than the wait.
+    vi.setSystemTime(1000);
+    expect(await extension.service.state({})).toEqual({ vault: "locked", waitUntil: 6000 });
+
+    vi.setSystemTime(1_005_000);
+    await extension.service.unlock({ password: PASSWORD });
+    await extension.service.lock({});
+    expect(await extension.service.state({})).toEqual({ vault: "locked", waitUntil: null });
+  });
+
+  test("closing the browser during an attempt still counts it", async () => {
+    await extension.service.setup({ password: PASSWORD });
+    await extension.service.lock({});
+    const { wrong: before } = await extension.device.attempts();
+    extension.beforeAnswer = (command) =>
+      command === "unlock" ? new Promise(() => {}) : Promise.resolve();
+    void extension.service.unlock({ password: PASSWORD });
+    await vi.waitFor(async () =>
+      expect((await extension.device.attempts()).wrong).toBe(before + 1),
+    );
+  });
+});
+
+test("unexpected device settings fall back to the default", async () => {
+  const area = new TestArea();
+  const device = new DeviceSettings(area);
+  for (const each of [undefined, null, "x", { autoLockMinutes: 0 }, { autoLockMinutes: 9999 }]) {
+    area.data = { device: each };
+    expect(await device.autoLockMinutes()).toBe(5);
+    expect(await device.attempts()).toEqual({ wrong: 0, at: 0 });
+  }
+  area.data = { device: { autoLockMinutes: 30, attempts: { wrong: -4, at: "x" } } };
+  expect(await device.autoLockMinutes()).toBe(30);
+  expect(await device.attempts()).toEqual({ wrong: 0, at: 0 });
 });

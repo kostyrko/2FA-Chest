@@ -2,15 +2,15 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { expect, test } from "./extension";
 
-test("the popup opens without errors", async ({ context, extensionId }) => {
+test("the setup page opens without errors", async ({ context, extensionId }) => {
   const page = await context.newPage();
   const problems: string[] = [];
   page.on("pageerror", (error) => problems.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error") problems.push(message.text());
   });
-  await page.goto(`chrome-extension://${extensionId}/popup/popup.html`);
-  await expect(page.getByRole("heading", { name: "2FA Chest" })).toBeVisible();
+  await page.goto(`chrome-extension://${extensionId}/setup/setup.html`);
+  await expect(page.getByRole("heading", { name: "Choose a password" })).toBeVisible();
   expect(problems).toEqual([]);
 });
 
@@ -49,7 +49,7 @@ test("extension pages cannot reach the network", async ({ context, extensionId }
     reached.length = 0;
 
     const page = await context.newPage();
-    await page.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+    await page.goto(`chrome-extension://${extensionId}/setup/setup.html`);
     const results = await page.evaluate(async (target) => {
       const attempt = (start: (done: (result: string) => void) => void) =>
         new Promise<string>((done) => {

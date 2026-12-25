@@ -16,9 +16,9 @@ const ask = (page: Page, command: string, request: object = {}) =>
     request,
   });
 
-async function openPopup(context: BrowserContext, extensionId: string) {
+async function openPage(context: BrowserContext, extensionId: string) {
   const page = await context.newPage();
-  await page.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  await page.goto(`chrome-extension://${extensionId}/setup/setup.html`);
   return page;
 }
 
@@ -41,8 +41,8 @@ async function stopServiceWorker(context: BrowserContext, page: Page) {
 }
 
 test("the vault works through real pages and real storage", async ({ context, extensionId }) => {
-  const page = await openPopup(context, extensionId);
-  expect(await ask(page, "state")).toEqual({ ok: true, value: "none" });
+  const page = await openPage(context, extensionId);
+  expect(await ask(page, "state")).toMatchObject({ value: { vault: "none" } });
   expect(await ask(page, "setup", { password: PASSWORD })).toEqual({ ok: true, value: null });
   expect(await addAccount(page)).toMatchObject({ ok: true });
   expect(await ask(page, "view")).toMatchObject({
@@ -63,7 +63,7 @@ test("the vault works through real pages and real storage", async ({ context, ex
         });
       }),
   );
-  const other = await openPopup(context, extensionId);
+  const other = await openPage(context, extensionId);
   await ask(other, "lock");
   expect(await heard).toBe("locked");
   expect(await ask(page, "view")).toEqual({ ok: false, error: "locked" });
@@ -79,31 +79,31 @@ test("the vault stays open when the service worker stops, and locks without its 
   context,
   extensionId,
 }) => {
-  const page = await openPopup(context, extensionId);
+  const page = await openPage(context, extensionId);
   await ask(page, "setup", { password: PASSWORD });
   const before = await workerId(page);
   expect(before).toBeTruthy();
   await stopServiceWorker(context, page);
-  expect(await ask(page, "state")).toEqual({ ok: true, value: "unlocked" });
+  expect(await ask(page, "state")).toMatchObject({ value: { vault: "unlocked" } });
   expect(await workerId(page)).not.toBe(before);
   expect(await addAccount(page)).toMatchObject({ ok: true });
 
   await page.evaluate(() => chrome.offscreen.closeDocument());
-  expect(await ask(page, "state")).toEqual({ ok: true, value: "locked" });
+  expect(await ask(page, "state")).toMatchObject({ value: { vault: "locked" } });
 });
 
 test("closing the browser locks the vault and keeps the accounts", async () => {
   const profile = await mkdtemp(join(tmpdir(), "2fa-chest-"));
   try {
     const first = await launch(profile, DIST);
-    const page = await openPopup(first.context, first.extensionId);
+    const page = await openPage(first.context, first.extensionId);
     await ask(page, "setup", { password: PASSWORD });
     await addAccount(page);
     await first.context.close();
 
     const second = await launch(profile, DIST);
-    const reopened = await openPopup(second.context, second.extensionId);
-    expect(await ask(reopened, "state")).toEqual({ ok: true, value: "locked" });
+    const reopened = await openPage(second.context, second.extensionId);
+    expect(await ask(reopened, "state")).toMatchObject({ value: { vault: "locked" } });
     await ask(reopened, "unlock", { password: PASSWORD });
     expect(await ask(reopened, "view")).toMatchObject({
       value: { accounts: [{ name: "tester-one" }] },
@@ -119,7 +119,7 @@ test("the key goes after a minute without use, with nobody asking", async ({
   extensionId,
 }) => {
   test.setTimeout(180_000);
-  const page = await openPopup(context, extensionId);
+  const page = await openPage(context, extensionId);
   await page.evaluate(() => chrome.storage.local.set({ device: { autoLockMinutes: 1 } }));
   const locked = page.evaluate(
     () =>
@@ -177,7 +177,7 @@ test("scripts in websites and other extensions get no answer", async () => {
     await writeFile(join(stranger, "page.html"), "<!doctype html><title>Stranger</title>");
 
     const { context, extensionId } = await launch(join(folder, "profile"), copy, [stranger]);
-    const page = await openPopup(context, extensionId);
+    const page = await openPage(context, extensionId);
     await ask(page, "setup", { password: PASSWORD });
 
     const site = await context.newPage();
