@@ -4,9 +4,11 @@ import type { AccountView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { groupDigits } from "../ui/code";
 import { codeSettings } from "../ui/code-settings";
+import { largeCode } from "../ui/copy-code";
 import { button, field, h } from "../ui/dom";
 import { pageFrame } from "../ui/steps";
 import { text } from "../ui/text.en";
+import { timeRing } from "../ui/time-ring";
 import { runVaultPage, show } from "../ui/vault-page";
 import { showSecret } from "./secret";
 
@@ -35,7 +37,7 @@ function showEditor(saved: AccountView): void {
   const issuer = field(text.add.issuer, issuerInput);
   const pinned = h("input", { type: "checkbox", checked: saved.pinned });
   const settings = codeSettings("editing", saved);
-  const code = h("p", { className: "code large" });
+  const code = h("span", { className: "code large" });
   const hint = h("p", { className: "quiet" }, words.settingsHint);
   const status = h("p", { className: "saved" });
   status.setAttribute("role", "status");
@@ -62,6 +64,8 @@ function showEditor(saved: AccountView): void {
   };
 
   let codeEndsAt = 0;
+  let { periodSeconds } = saved;
+  const ring = timeRing();
   let asked = 0;
   const showCode = async () => {
     if (saved.type === "hotp") return;
@@ -83,6 +87,8 @@ function showEditor(saved: AccountView): void {
       if (mine !== asked) return;
       code.textContent = groupDigits(preview.code);
       codeEndsAt = preview.codeEndsAt;
+      periodSeconds = codeChanges.periodSeconds ?? saved.periodSeconds;
+      ring.show(codeEndsAt, periodSeconds);
     } catch (error) {
       if (mine !== asked) return;
       code.textContent = "";
@@ -96,7 +102,14 @@ function showEditor(saved: AccountView): void {
     // First, because a change of the code settings below shows here.
     ...(saved.type === "hotp"
       ? []
-      : [h("div", { className: "tray" }, h("p", { className: "quiet" }, text.add.codeNow), code)]),
+      : [
+          h(
+            "div",
+            { className: "tray" },
+            h("p", { className: "quiet" }, text.add.codeNow),
+            largeCode(code, ring.element),
+          ),
+        ]),
     issuer.box,
     field(text.add.name, nameInput).box,
     h("label", { className: "check" }, pinned, words.pinned),
@@ -155,6 +168,7 @@ function showEditor(saved: AccountView): void {
     const timer = setInterval(() => {
       if (!code.isConnected) clearInterval(timer);
       else if (codeEndsAt <= Date.now()) void showCode();
+      else ring.show(code.textContent === "" ? null : codeEndsAt, periodSeconds);
     }, 250);
   };
   open();

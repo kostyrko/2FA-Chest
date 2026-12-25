@@ -4,7 +4,16 @@ import { fromBase64, toBase64 } from "./bytes";
 import type { OtpDigits, OtpHash } from "./otp";
 
 export type LinkProblem =
-  "not-a-link" | "type" | "secret" | "hash" | "digits" | "period" | "counter" | "other";
+  | "web-address"
+  | "export"
+  | "unknown"
+  | "type"
+  | "secret"
+  | "hash"
+  | "digits"
+  | "period"
+  | "counter"
+  | "other";
 
 /** `value` is what the link asked for, so that the message can name it. */
 export class LinkError extends Error {
@@ -25,6 +34,23 @@ const HASHES: Record<string, OtpHash> = {
 };
 
 /**
+ * Tells what the user pasted: a setup link, or a secret alone, which still needs a name.
+ * Anything else gets a message that says what it is, as far as that can be told.
+ */
+export function readPasted(
+  pasted: string,
+): { account: Omit<NewAccount, "spaceId"> } | { secret: string } {
+  const text = pasted.trim();
+  if (/^otpauth:/i.test(text)) return { account: readSetupLink(text) };
+  if (/^otpauth-migration:/i.test(text)) throw new LinkError("export");
+  if (/^https?:|^www\.|^[^\s:]+\.[a-z]{2,}([/:]|$)/i.test(text)) throw new LinkError("web-address");
+  // Copying from a page easily takes the label along, as in "Secret: ABCD EFGH".
+  const secret = text.replace(/^[a-z ]+:\s*/i, "");
+  if (!decodeBase32(secret)) throw new LinkError("unknown");
+  return { secret };
+}
+
+/**
  * Reads an `otpauth://` link. Missing settings get the usual values. A setting that is
  * given but unknown stops the import, because a guess would produce wrong codes.
  */
@@ -33,9 +59,9 @@ export function readSetupLink(link: string): Omit<NewAccount, "spaceId"> {
   try {
     url = new URL(link.trim());
   } catch {
-    throw new LinkError("not-a-link");
+    throw new LinkError("unknown");
   }
-  if (url.protocol !== "otpauth:") throw new LinkError("not-a-link");
+  if (url.protocol !== "otpauth:") throw new LinkError("unknown");
   const type = url.host.toLowerCase();
   if (type !== "totp" && type !== "hotp") throw new LinkError("type", type);
 

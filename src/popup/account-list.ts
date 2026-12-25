@@ -3,15 +3,13 @@ import { CommandError } from "../shared/errors";
 import type { AccountView, VaultView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { groupDigits } from "../ui/code";
+import { codeButton, copying } from "../ui/copy-code";
 import { button, h } from "../ui/dom";
 import { icon } from "../ui/icons";
 import { text } from "../ui/text.en";
+import { timeRing } from "../ui/time-ring";
 
 const words = text.list;
-/** Under this many seconds, the next code is shown too. */
-const SOON = 5;
-/** How long a copy button says that it worked, in milliseconds. */
-const COPIED = 1800;
 
 /** One account on screen, in the list or on the lid. */
 interface Shown {
@@ -145,41 +143,57 @@ type NewCode = (id: string) => Promise<void>;
 /** The first pinned account, with its code on the lid and copying as the main action. */
 function pinnedAccount(first: AccountView, newCode: NewCode): Shown {
   const code = codeOf(first, "code large");
-  const time = h("span", { className: "time" });
-  const next = h("div", { className: "next soon" });
+  const below = h("div", { className: "below" });
+  let isCopied = false;
   const another = newCodeButton(first, newCode, "on-lid square");
   const latch = button("", () => use(), "primary");
   const showAction = () => {
     const hasCode = code.current().code !== "";
+    isCopied = false;
+    codeCopies.showCopied(false);
+    codeCopies.element.title = hasCode ? text.code.copyTitle : words.newCode;
+    const codeLabel = hasCode ? words.copyLabel : words.newCodeLabel;
+    codeCopies.element.setAttribute("aria-label", codeLabel(accountLabel(first)));
     another.hidden = !hasCode || first.type !== "hotp";
     latch.textContent = hasCode ? words.copyCode : words.newCode;
     const label = hasCode ? words.copyCodeLabel : words.newCodeLabel;
     latch.setAttribute("aria-label", label(accountLabel(first)));
   };
   const { heard, copy } = copying(
-    code.current,
+    () => code.current().code,
     () => {
-      latch.textContent = words.copied;
+      isCopied = true;
+      codeCopies.showCopied(true);
+      latch.textContent = text.code.copied;
+      showTime();
     },
-    showAction,
+    () => {
+      showAction();
+      showTime();
+    },
   );
   const use = () => (code.current().code === "" ? newCode(first.id) : copy());
+  const codeCopies = codeButton(code.element, "", () => use());
+  // The latch does the same, so one stop for the Tab key is enough.
+  codeCopies.element.tabIndex = -1;
+  code.describe(codeCopies.element);
   const element = h(
     "div",
     {},
     h(
       "div",
       { className: "pinned" },
-      h("div", { className: "row" }, ...namesOf(first), time),
+      h("div", { className: "row" }, ...namesOf(first)),
       h(
         "div",
         { className: "row" },
-        code.element,
+        codeCopies.element,
         h("span", { className: "spacer" }),
+        code.ring,
         another,
         editButton(first, "on-lid square"),
       ),
-      next,
+      below,
     ),
     h("div", { className: "latch" }, latch),
     heard,
@@ -191,10 +205,8 @@ function pinnedAccount(first: AccountView, newCode: NewCode): Shown {
     if (first.type === "hotp" && code.current().code !== before) showAction();
   };
   const showTime = () => {
-    const { seconds, soon } = code.timeLeft();
-    setText(time, seconds === null ? "" : words.left(seconds));
-    time.classList.toggle("soon", soon);
-    setText(next, soon ? words.thenNext(groupDigits(code.current().nextCode)) : "");
+    const { soon } = code.showTime();
+    showBelow(below, isCopied, soon, code.current().nextCode);
   };
   showAction();
   showTime();
@@ -204,7 +216,8 @@ function pinnedAccount(first: AccountView, newCode: NewCode): Shown {
 /** The whole row copies the code. Editing is a second button beside it. */
 function accountRow(first: AccountView, newCode: NewCode): Shown {
   const code = codeOf(first, "code");
-  const time = h("span", { className: "time" });
+  const below = h("span", { className: "below" });
+  let isCopied = false;
   const copyButton = button("", () => use(), "copy");
   const another = newCodeButton(first, newCode, "edit");
   const symbol = h("span", {}, icon("copy"));
@@ -214,36 +227,41 @@ function accountRow(first: AccountView, newCode: NewCode): Shown {
     another.hidden = !hasCode || first.type !== "hotp";
     ask.hidden = hasCode;
     symbol.replaceChildren(icon(hasCode ? "copy" : "new"));
+    isCopied = false;
     copyButton.classList.remove("copied");
+    copyButton.title = hasCode ? text.code.copyTitle : words.newCode;
     const label = hasCode ? words.copyLabel : words.newCodeLabel;
     copyButton.setAttribute("aria-label", label(accountLabel(first)));
   };
   const { heard, copy } = copying(
-    code.current,
+    () => code.current().code,
     () => {
+      isCopied = true;
       symbol.replaceChildren(icon("done"));
       copyButton.classList.add("copied");
+      showTime();
     },
-    showAction,
+    () => {
+      showAction();
+      showTime();
+    },
   );
   const use = () => (code.current().code === "" ? newCode(first.id) : copy());
   copyButton.append(
     h("span", { className: "who" }, ...namesOf(first)),
-    h("span", { className: "what" }, code.element, ask, time),
+    h("span", { className: "what" }, code.element, ask, below),
+    code.ring,
     symbol,
   );
-  // The label replaces what is inside the button, so the code is given as its description.
-  code.element.id = `code-${first.id}`;
-  copyButton.setAttribute("aria-describedby", code.element.id);
+  code.describe(copyButton);
   const update = (fresh: AccountView | undefined) => {
     const before = code.current().code;
     code.update(fresh);
     if (first.type === "hotp" && code.current().code !== before) showAction();
   };
   const showTime = () => {
-    const { seconds, soon } = code.timeLeft();
-    const { nextCode } = code.current();
-    setText(time, soon && seconds !== null ? words.leftThen(seconds, groupDigits(nextCode)) : "");
+    const { soon } = code.showTime();
+    showBelow(below, isCopied, soon, code.current().nextCode);
   };
   showAction();
   showTime();
@@ -275,30 +293,21 @@ function codeOf(first: AccountView, className: string) {
     element.setAttribute("aria-label", [...code].join(" "));
   };
   update(first);
-  const timeLeft = () => {
-    // A counter-based code does not end with time.
-    if (account.codeEndsAt === null) return { seconds: null, soon: false };
-    const seconds = Math.max(0, Math.ceil((account.codeEndsAt - Date.now()) / 1000));
-    return { seconds, soon: seconds <= SOON };
+  const ring = timeRing();
+  const showTime = () => ring.show(account.codeEndsAt, account.periodSeconds);
+  // A button's label replaces what is inside it, so the code is given as its description.
+  const describe = (button: HTMLElement) => {
+    element.id = `code-${first.id}`;
+    button.setAttribute("aria-describedby", element.id);
   };
-  return { element, update, timeLeft, current: () => account };
+  return { element, ring: ring.element, update, showTime, describe, current: () => account };
 }
 
-function copying(current: () => AccountView, onCopied: () => void, onOver: () => void) {
-  const heard = h("span", { className: "only-heard" });
-  heard.setAttribute("role", "status");
-  let over: ReturnType<typeof setTimeout> | undefined;
-  const copy = async () => {
-    await navigator.clipboard.writeText(current().code);
-    heard.textContent = words.copied;
-    onCopied();
-    clearTimeout(over);
-    over = setTimeout(() => {
-      heard.textContent = "";
-      onOver();
-    }, COPIED);
-  };
-  return { heard, copy };
+/** The line under a code says that it was copied, or shows the next one shortly before the change. */
+function showBelow(line: HTMLElement, isCopied: boolean, soon: boolean, nextCode: string): void {
+  line.classList.toggle("done", isCopied);
+  if (isCopied) setText(line, text.code.copied);
+  else setText(line, soon ? words.thenNext(groupDigits(nextCode)) : "");
 }
 
 const namesOf = ({ issuer, name }: AccountView) => [
