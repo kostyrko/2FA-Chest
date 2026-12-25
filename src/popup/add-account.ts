@@ -2,7 +2,7 @@ import { accountLabel, type NewAccount } from "../core/account";
 import { decodeBase32 } from "../core/base32";
 import { fromBase64, toBase64 } from "../core/bytes";
 import { totp } from "../core/otp";
-import { LinkError, readSetupLink } from "../core/setup-link";
+import { LinkError, readPasted } from "../core/setup-link";
 import { CommandError } from "../shared/errors";
 import { askBackground } from "../shared/messaging";
 import { groupDigits } from "../ui/code";
@@ -36,18 +36,20 @@ export function addAccount(onDone: () => void): HTMLElement {
 
   const start = () => {
     const input = h("input", { type: "text", autocomplete: "off" });
-    const link = field(words.linkField, input);
+    const link = field(words.pasteField, input);
     const form = h(
       "form",
       {},
-      h("h2", {}, words.link),
+      h("p", {}, words.where),
       link.box,
       h("button", { type: "submit", className: "primary" }, words.next),
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       try {
-        preview(readSetupLink(input.value), start);
+        const pasted = readPasted(input.value);
+        if ("secret" in pasted) byHand(undefined, pasted.secret);
+        else preview(pasted.account, start);
       } catch (error) {
         if (!(error instanceof LinkError)) throw error;
         const message = words.problems[error.problem];

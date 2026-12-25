@@ -111,8 +111,9 @@ export const text = {
   add: {
     title: "Add account",
     back: "Back",
-    link: "Paste a setup link",
-    linkField: "Setup link, starting with otpauth://",
+    where:
+      "Open the site's page for setting up 2FA. Next to the QR code it shows a secret, a row of letters and digits. If you see only the QR code, look for “Can't scan it?”.",
+    pasteField: "Secret or setup link",
     manual: "Enter by hand",
     next: "Continue",
     issuer: "Site or company",
@@ -140,7 +141,12 @@ export const text = {
     duplicate: (account: string, space: string) =>
       `This secret is already in your vault: ${account}, in ${space}.`,
     problems: {
-      "not-a-link": "This is not a setup link. It should start with otpauth://.",
+      "web-address":
+        "This is the address of a web page. Paste the secret that the page shows, the row of letters and digits near the QR code.",
+      export:
+        "This is an export from Google Authenticator, which we can't read yet. Nothing was added.",
+      unknown:
+        "This is not a secret or a setup link. A secret has only letters and the digits 2 to 7. A setup link starts with otpauth://.",
       type: (value: string) =>
         `This link asks for a type of code we don't support (${value}). Nothing was added.`,
       secret: "The secret has a wrong character, or part of it is missing.",

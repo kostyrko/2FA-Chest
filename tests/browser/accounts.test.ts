@@ -38,7 +38,7 @@ async function openPopup(context: BrowserContext, extensionId: string): Promise<
 
 async function addByLink(page: Page, address: string) {
   await page.getByRole("button", { name: "Add account" }).click();
-  await page.getByLabel(/Setup link/).fill(address);
+  await page.getByLabel("Secret or setup link").fill(address);
   await page.getByRole("button", { name: "Continue" }).click();
   await page.getByRole("button", { name: "Save" }).click();
 }
@@ -114,10 +114,28 @@ test("add by hand, with problems explained and nothing lost on the way back", as
     .toBeGreaterThan(2);
 });
 
+test("paste a secret alone, or a web address by mistake", async ({ context, extensionId }) => {
+  const page = await openPopup(context, extensionId);
+  await page.getByRole("button", { name: "Add account" }).click();
+  const input = page.getByLabel("Secret or setup link");
+  await input.fill("https://example.org/setup");
+  await input.press("Enter");
+  await expect(page.getByText("This is the address of a web page.")).toBeVisible();
+  await input.fill(`Secret: ${SECRET}`);
+  await input.press("Enter");
+  await expect(page.getByRole("heading", { name: "Enter by hand" })).toBeVisible();
+  await expect(page.getByLabel("Secret")).toHaveValue(SECRET);
+  await expect(page.getByLabel("Site or company")).toBeFocused();
+  await page.keyboard.type("Example");
+  await page.keyboard.press("Enter");
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.locator(".accounts strong")).toHaveText("Example");
+});
+
 test("a link with an unknown setting adds nothing", async ({ context, extensionId }) => {
   const page = await openPopup(context, extensionId);
   await page.getByRole("button", { name: "Add account" }).click();
-  const input = page.getByLabel(/Setup link/);
+  const input = page.getByLabel("Secret or setup link");
   await input.fill(link("a", "&algorithm=MD5"));
   await input.press("Enter");
   await expect(page.getByText("a hash we don't support (MD5). Nothing was added.")).toBeVisible();

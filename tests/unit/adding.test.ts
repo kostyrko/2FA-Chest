@@ -1,7 +1,7 @@
 import { expect, test } from "vitest";
 import { decodeBase32, encodeBase32 } from "../../src/core/base32";
 import { toBase64, utf8 } from "../../src/core/bytes";
-import { LinkError, makeSetupLink, readSetupLink } from "../../src/core/setup-link";
+import { LinkError, makeSetupLink, readPasted, readSetupLink } from "../../src/core/setup-link";
 
 test("base32 matches every value published in RFC 4648", () => {
   for (const [text, encoded] of [
@@ -67,6 +67,36 @@ test("setup links are read, and missing settings get the usual values", () => {
   expect(readSetupLink(`otpauth://totp/100%?secret=${SECRET}`)).toMatchObject({ name: "100%" });
 });
 
+test("what was pasted is recognised, or the message says what it is", () => {
+  for (const pasted of [SECRET, ` ${SECRET.toLowerCase()}\n`, `Secret: ${SECRET}`]) {
+    const read = readPasted(pasted);
+    expect("secret" in read && decodeBase32(read.secret), pasted).toEqual(decodeBase32(SECRET));
+  }
+  expect(readPasted(` OTPAUTH://totp/a?secret=${SECRET}`)).toMatchObject({
+    account: { name: "a", secret },
+  });
+  for (const [pasted, problem] of [
+    ["https://example.org/setup/", "web-address"],
+    ["www.example.org", "web-address"],
+    ["example.org/setup", "web-address"],
+    ["localhost.example:3000", "web-address"],
+    ["otpauth-migration://offline?data=abc", "export"],
+    ["otpauth://totp/a", "secret"],
+    ["", "unknown"],
+    ["123456", "unknown"],
+    ["Secret:", "unknown"],
+    ["my secret!", "unknown"],
+  ] as const) {
+    let caught: unknown;
+    try {
+      readPasted(pasted);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught, pasted).toMatchObject({ problem });
+  }
+});
+
 test("a link that we make reads back as the same account", () => {
   const usual = { secret, hash: "SHA-1", digits: 6 } as const;
   for (const account of [
@@ -96,8 +126,8 @@ test("a link for counter-based codes keeps its counter and has no period", () =>
 test("a setting that is given but unknown is never replaced by a guess", () => {
   const good = `otpauth://totp/a?secret=${SECRET}`;
   for (const [link, problem, value] of [
-    ["", "not-a-link", ""],
-    ["https://example.org", "not-a-link", ""],
+    ["", "unknown", ""],
+    ["https://example.org", "unknown", ""],
     [`otpauth://yaotp/a?secret=${SECRET}`, "type", "yaotp"],
     [`otpauth://hotp/a?secret=${SECRET}&counter=-1`, "counter", "-1"],
     [`otpauth://hotp/a?secret=${SECRET}&counter=`, "counter", ""],
