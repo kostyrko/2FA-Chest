@@ -1,0 +1,24 @@
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+section + section {
+  padding-top: 20px;
+  border-top: 1px solid var(--divider);
+}
+
+section h2 {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+section select {
+  max-width: 240px;
+}
+
+.saved {
+  color: var(--action);
+  font-weight: 600;
+}

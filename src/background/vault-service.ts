@@ -1,3 +1,4 @@
+import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
 import type {
   Handlers,
@@ -57,7 +58,8 @@ export class VaultService implements Handlers<PageCommands> {
   }
 
   state: Handlers<PageCommands>["state"] = async () => {
-    const closed = { waitUntil: null, hasRecoveryKey: false };
+    const autoLockMinutes = await this.#options.device.autoLockMinutes();
+    const closed = { waitUntil: null, hasRecoveryKey: false, autoLockMinutes };
     let stored: Stored | undefined;
     try {
       stored = await this.#stored();
@@ -69,8 +71,9 @@ export class VaultService implements Handlers<PageCommands> {
     const { version } = await this.#options.askKeeper("status", {});
     return {
       vault: version === null ? "locked" : "unlocked",
-      waitUntil: version === null ? await this.#waitUntil() : null,
+      waitUntil: await this.#waitUntil(),
       hasRecoveryKey: hasRecoveryKey(stored.header),
+      autoLockMinutes,
     };
   };
 
@@ -90,20 +93,42 @@ export class VaultService implements Handlers<PageCommands> {
     this.#inTurn(async () => {
       const stored = await this.#stored();
       if (!stored) throw new CommandError("no-vault");
-      if ((await this.#waitUntil()) !== null) throw new CommandError("wait");
       const { askKeeper, device } = this.#options;
-      const before = await device.attempts();
       const autoLockMinutes = await device.autoLockMinutes();
-      // Counted before trying, so that closing the browser in time does not avoid the wait.
-      await device.setAttempts({ wrong: before.wrong + 1, at: Date.now() });
-      try {
-        await askKeeper("unlock", { password, ...stored, autoLockMinutes });
-      } catch (error) {
-        const isWrong = error instanceof CommandError && error.code === "wrong-password";
-        if (!isWrong) await device.setAttempts(before);
-        throw error;
+      await this.#tryPassword(() => askKeeper("unlock", { password, ...stored, autoLockMinutes }));
+      return null;
+    });
+
+  checkPassword: Handlers<PageCommands>["checkPassword"] = ({ password }) =>
+    this.#inTurn(async () => {
+      await this.#checkPassword(password);
+      return null;
+    });
+
+  changeLocks: Handlers<PageCommands>["changeLocks"] = (request) =>
+    this.#inTurn(async () => {
+      const { askKeeper, storage } = this.#options;
+      const stored = await this.#openedVault();
+      const header = await this.#tryPassword(() =>
+        askKeeper("changeLocks", { ...request, ...stored }),
+      );
+      // If this fails, the vault stays open, and the locks that were saved before still count.
+      await storage.save([headerChange(header)]);
+      return null;
+    });
+
+  setAutoLock: Handlers<PageCommands>["setAutoLock"] = ({ minutes, password }) =>
+    this.#inTurn(async () => {
+      if (!AUTO_LOCK_CHOICES.includes(minutes)) throw new CommandError("invalid");
+      const { askKeeper, device } = this.#options;
+      await this.#openedVault();
+      // A shorter time only makes the vault safer, so it needs no password.
+      if (minutes > (await device.autoLockMinutes())) {
+        if (password === undefined) throw new CommandError("password-needed");
+        await this.#checkPassword(password);
       }
-      await device.setAttempts({ wrong: 0, at: 0 });
+      await device.setAutoLockMinutes(minutes);
+      await askKeeper("setAutoLock", { minutes });
       return null;
     });
 
@@ -169,6 +194,39 @@ export class VaultService implements Handlers<PageCommands> {
       return null;
     });
 
+  /** Counts wrong passwords and makes the next attempt wait, wherever a password is asked for. */
+  async #tryPassword<T>(attempt: () => Promise<T>): Promise<T> {
+    if ((await this.#waitUntil()) !== null) throw new CommandError("wait");
+    const { device } = this.#options;
+    const before = await device.attempts();
+    // Counted before trying, so that closing the browser in time does not avoid the wait.
+    await device.setAttempts({ wrong: before.wrong + 1, at: Date.now() });
+    let result: T;
+    try {
+      result = await attempt();
+    } catch (error) {
+      const isWrong = error instanceof CommandError && error.code === "wrong-password";
+      if (!isWrong) await device.setAttempts(before);
+      throw error;
+    }
+    await device.setAttempts({ wrong: 0, at: 0 });
+    return result;
+  }
+
+  async #checkPassword(password: string): Promise<void> {
+    const { header } = await this.#openedVault();
+    await this.#tryPassword(() => this.#options.askKeeper("checkPassword", { password, header }));
+  }
+
+  /** What is stored, provided that the vault is unlocked. */
+  async #openedVault(): Promise<Stored> {
+    const { version } = await this.#options.askKeeper("status", {});
+    if (version === null) throw new CommandError("locked");
+    const stored = await this.#stored();
+    if (!stored) throw new CommandError("no-vault");
+    return stored;
+  }
+
   async #waitUntil(): Promise<number | null> {
     const { wrong, at } = await this.#options.device.attempts();
     const wait = waitAfter(wrong);
@@ -192,14 +250,7 @@ export class VaultService implements Handlers<PageCommands> {
 
   async #saveHeader(header: VaultHeader, save: (change: Change) => Promise<void>) {
     try {
-      await save({
-        name: HEADER,
-        make: async () => header,
-        check: async (stored) => {
-          // The order of fields may differ after storage, so each one is compared.
-          if (!sameContent(stored, header)) throw new CommandError("not-saved");
-        },
-      });
+      await save(headerChange(header));
     } catch (error) {
       // Nothing may look unlocked with a password that was never saved.
       await this.lock({});
@@ -227,11 +278,9 @@ export class VaultService implements Handlers<PageCommands> {
 
   /** The service worker may have stopped between saving a change and telling the keeper. */
   async #syncKeeper(): Promise<void> {
+    const { vault } = await this.#openedVault();
     const { version } = await this.#options.askKeeper("status", {});
-    if (version === null) throw new CommandError("locked");
-    const stored = await this.#stored();
-    if (!stored) throw new CommandError("no-vault");
-    if (stored.vault.version !== version) await this.#options.askKeeper("load", stored.vault);
+    if (vault.version !== version) await this.#options.askKeeper("load", vault);
   }
 
   #inTurn<T>(task: () => Promise<T>): Promise<T> {
@@ -240,6 +289,15 @@ export class VaultService implements Handlers<PageCommands> {
     return result;
   }
 }
+
+const headerChange = (header: VaultHeader): Change => ({
+  name: HEADER,
+  make: async () => header,
+  check: async (stored) => {
+    // The order of fields may differ after storage, so each one is compared.
+    if (!sameContent(stored, header)) throw new CommandError("not-saved");
+  },
+});
 
 function sameContent(a: unknown, b: unknown): boolean {
   if (typeof a !== "object" || typeof b !== "object" || a === null || b === null) return a === b;
