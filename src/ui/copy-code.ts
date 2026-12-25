@@ -1,0 +1,57 @@
+import { button, h } from "./dom";
+import { icon } from "./icons";
+import { text } from "./text.en";
+
+/** How long the screen says that a code was copied, in milliseconds. */
+const COPIED = 1800;
+
+/** Copies a code, and says so to screen readers. What is seen is up to the caller. */
+export function copying(current: () => string, onCopied: () => void, onOver: () => void) {
+  const heard = h("span", { className: "only-heard" });
+  heard.setAttribute("role", "status");
+  let over: ReturnType<typeof setTimeout> | undefined;
+  const copy = async () => {
+    const code = current();
+    // While a code is being worked out, there is nothing to copy.
+    if (code === "") return;
+    await navigator.clipboard.writeText(code);
+    heard.textContent = text.code.copied;
+    onCopied();
+    clearTimeout(over);
+    over = setTimeout(() => {
+      heard.textContent = "";
+      onOver();
+    }, COPIED);
+  };
+  return { heard, copy };
+}
+
+/** A code on screen as a button, so that clicking the code itself does something. */
+export function codeButton(code: HTMLElement, label: string, onClick: () => unknown) {
+  const symbol = h("span", {}, icon("copy"));
+  const element = button("", onClick, "copy-code");
+  element.append(code, symbol);
+  element.title = text.code.copyTitle;
+  element.setAttribute("aria-label", label);
+  return {
+    element,
+    showCopied: (isCopied: boolean) => symbol.replaceChildren(icon(isCopied ? "done" : "copy")),
+  };
+}
+
+/** A large code outside the list, with the time left beside it and “Copied” below. */
+export function largeCode(code: HTMLElement, ring: Element): HTMLElement {
+  const said = h("p", { className: "said" });
+  said.setAttribute("aria-hidden", "true");
+  const say = (isCopied: boolean) => {
+    said.textContent = isCopied ? text.code.copied : "";
+    copyButton.showCopied(isCopied);
+  };
+  const { heard, copy } = copying(
+    () => (code.textContent ?? "").replace(/\D/g, ""),
+    () => say(true),
+    () => say(false),
+  );
+  const copyButton = codeButton(code, text.code.copyTitle, copy);
+  return h("div", {}, h("div", { className: "row" }, copyButton.element, ring), said, heard);
+}

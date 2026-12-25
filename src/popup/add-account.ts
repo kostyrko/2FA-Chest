@@ -1,15 +1,17 @@
 import { accountLabel, type NewAccount } from "../core/account";
 import { decodeBase32 } from "../core/base32";
 import { fromBase64, toBase64 } from "../core/bytes";
-import { totp } from "../core/otp";
+import { nextCodeAt, totp } from "../core/otp";
 import { LinkError, readPasted } from "../core/setup-link";
 import { CommandError } from "../shared/errors";
 import { askBackground } from "../shared/messaging";
 import { groupDigits } from "../ui/code";
 import { codeSettings } from "../ui/code-settings";
+import { largeCode } from "../ui/copy-code";
 import { button, field, h } from "../ui/dom";
 import { icon } from "../ui/icons";
 import { text } from "../ui/text.en";
+import { timeRing } from "../ui/time-ring";
 
 const words = text.add;
 type Draft = Omit<NewAccount, "spaceId">;
@@ -152,19 +154,22 @@ export function addAccount(onDone: () => void): HTMLElement {
 
 /** The code of a time-based account, which follows the time while it is on screen. */
 function codeNow(draft: Draft, periodSeconds: number): HTMLElement {
-  const code = h("p", { className: "code large" });
+  const code = h("span", { className: "code large" });
+  const ring = timeRing();
   code.classList.toggle("long", draft.digits === 8);
   const settings = { ...draft, periodSeconds, secret: fromBase64(draft.secret) };
   const showCode = async () => {
-    code.textContent = groupDigits(await totp(settings, Date.now()));
+    const now = Date.now();
+    ring.show(nextCodeAt(periodSeconds, now), periodSeconds);
+    code.textContent = groupDigits(await totp(settings, now));
   };
   void showCode();
-  const timer = setInterval(() => (code.isConnected ? showCode() : clearInterval(timer)), 500);
+  const timer = setInterval(() => (code.isConnected ? showCode() : clearInterval(timer)), 250);
   return h(
     "div",
     { className: "preview" },
     h("p", { className: "quiet" }, words.codeNow),
-    code,
+    largeCode(code, ring.element),
     h("p", { className: "quiet" }, words.settings(draft.hash, draft.digits, periodSeconds)),
   );
 }

@@ -51,7 +51,7 @@ test("add by link, copy the code, search, and warn about a duplicate", async ({
   await addByLink(page, link("GitHub:mikolaj"));
   await expect(page.locator(".accounts li")).toHaveCount(1);
   await page.getByRole("button", { name: "Copy the code for GitHub, mikolaj" }).click();
-  await expect(page.getByText("Copied")).toBeVisible();
+  await expect(page.locator(".accounts .below")).toHaveText("Copied");
   const search = page.getByLabel("Search accounts");
   const paste = async () => {
     await search.fill("");
@@ -130,6 +130,46 @@ test("paste a secret alone, or a web address by mistake", async ({ context, exte
   await page.keyboard.press("Enter");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.locator(".accounts strong")).toHaveText("Example");
+});
+
+test("every code shows its time left, and clicking the code copies it", async ({
+  context,
+  extensionId,
+}) => {
+  const page = await openPopup(context, extensionId);
+  const clipboard = async (from: Page) => {
+    const search = from.getByLabel("Search accounts");
+    await search.fill("");
+    await search.press("ControlOrMeta+v");
+    const pasted = await search.inputValue();
+    await search.fill("");
+    return pasted;
+  };
+  await page.getByRole("button", { name: "Add account" }).click();
+  await page.getByLabel("Secret or setup link").fill(link("GitHub:mikolaj", "&period=3600"));
+  await page.getByRole("button", { name: "Continue" }).click();
+  // Setting up a site needs a code before the account is saved.
+  await expect(page.getByRole("img", { name: /^\d+ seconds? left$/ })).toBeVisible();
+  await page.getByRole("button", { name: "Copy this code" }).click();
+  await expect(page.getByRole("status")).toHaveText("Copied");
+  await page.getByRole("button", { name: "Save" }).click();
+  expect(await codesAround(3600)).toContain(await clipboard(page));
+  await expect(page.locator(".accounts .ring text")).toHaveText(/^\d+$/);
+
+  const editor = await openEditor(context, page, "GitHub, mikolaj");
+  await expect(editor.getByRole("img", { name: /^\d+ seconds? left$/ })).toBeVisible();
+  await editor.getByLabel("Keep at the top of the list").check();
+  await editor.getByRole("button", { name: "Save changes" }).click();
+  await expect(editor.getByText("Saved.")).toBeVisible();
+
+  // The popup closed itself when the editor opened.
+  const popup = await context.newPage();
+  await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  await expect(popup.locator(".pinned .ring text")).toHaveText(/^\d+$/);
+  await popup.evaluate(() => navigator.clipboard.writeText("nothing"));
+  await popup.locator(".pinned .code").click();
+  await expect(popup.locator(".pinned .below")).toHaveText("Copied");
+  expect(await codesAround(3600)).toContain(await clipboard(popup));
 });
 
 test("a link with an unknown setting adds nothing", async ({ context, extensionId }) => {

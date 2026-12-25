@@ -92,8 +92,7 @@ footer button {
   white-space: nowrap;
 }
 
-.pinned .time,
-.accounts .time {
+.below {
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -109,12 +108,14 @@ footer button {
   font-weight: 600;
 }
 
-.pinned .soon {
+.pinned .below {
+  min-height: 20px;
   color: var(--lid-attention);
 }
 
-.pinned .next {
-  min-height: 20px;
+.pinned .below.done {
+  color: var(--on-lid);
+  font-weight: 600;
 }
 
 .search {
@@ -172,6 +173,7 @@ footer button {
   align-items: center;
   gap: 10px;
   min-width: 0;
+  min-height: 61px;
   padding: 8px 4px 8px 8px;
   text-align: left;
 }
@@ -194,8 +196,13 @@ footer button {
   padding: 0;
 }
 
+.accounts .ring {
+  width: 32px;
+  height: 32px;
+}
+
 .who .quiet,
-.accounts .time {
+.accounts .below {
   font-size: 13px;
   line-height: 17px;
 }
@@ -206,8 +213,13 @@ footer button {
   align-items: flex-end;
 }
 
-.accounts .time {
+.accounts .below {
   color: var(--attention);
+}
+
+.accounts .below.done {
+  color: var(--action);
+  font-weight: 600;
 }
 
 footer {

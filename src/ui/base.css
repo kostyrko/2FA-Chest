@@ -332,3 +332,114 @@ summary {
 #app [hidden] {
   display: none;
 }
+
+/* The code itself copies. Its padding is taken back, so the digits stay in line with the text. */
+.copy-code {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  min-height: 0;
+  margin-left: -8px;
+  padding: 0 8px;
+  border-radius: 12px;
+  background: none;
+  color: inherit;
+  font-weight: 400;
+}
+
+.copy-code:hover {
+  background: var(--hover);
+}
+
+.copy-code .icon {
+  flex: none;
+  color: var(--text-secondary);
+}
+
+.tray .copy-code:hover {
+  background: var(--background);
+}
+
+.lid .copy-code:hover {
+  background: var(--lid-button);
+}
+
+.lid .copy-code .icon {
+  color: var(--on-lid);
+}
+
+.said {
+  min-height: 20px;
+  color: var(--action);
+  font-weight: 600;
+}
+
+.lid .said {
+  color: var(--on-lid);
+}
+
+.ring {
+  flex: none;
+  width: 40px;
+  height: 40px;
+  color: var(--action);
+}
+
+.ring[hidden] {
+  display: none;
+}
+
+.ring circle {
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 3;
+  opacity: 0.25;
+}
+
+.ring .left {
+  opacity: 1;
+  stroke-dasharray: 100;
+  transform: rotate(-90deg);
+  transform-origin: center;
+  transition: stroke-dashoffset 250ms linear;
+}
+
+.ring text {
+  fill: var(--text);
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: central;
+}
+
+.ring.long text {
+  font-size: 10px;
+}
+
+.ring.soon,
+.ring.soon text {
+  color: var(--attention);
+  fill: var(--attention);
+}
+
+.lid .ring,
+.lid .ring text {
+  color: var(--on-lid);
+  fill: var(--on-lid);
+}
+
+.lid .ring.soon,
+.lid .ring.soon text {
+  color: var(--lid-attention);
+  fill: var(--lid-attention);
+}
+
+/* The seconds still count, but nothing moves. */
+@media (prefers-reduced-motion: reduce) {
+  .ring .left {
+    stroke-dashoffset: 0;
+    transition: none;
+  }
+}

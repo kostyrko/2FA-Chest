@@ -89,6 +89,11 @@ export const text = {
     wait: (seconds: number) =>
       seconds === 1 ? "Try again in 1 second" : `Try again in ${seconds} seconds`,
   },
+  code: {
+    copyTitle: "Copy this code",
+    copied: "Copied",
+    left: (seconds: number) => (seconds === 1 ? "1 second left" : `${seconds} seconds left`),
+  },
   list: {
     settings: "Settings",
     lock: "Lock",
@@ -99,14 +104,11 @@ export const text = {
     newCode: "New code",
     newCodeLabel: (account: string) => `New code for ${account}`,
     copyCode: "Copy code",
-    copied: "Copied",
     edit: "Edit",
     editLabel: (account: string) => `Edit ${account}`,
     copyLabel: (account: string) => `Copy the code for ${account}`,
     copyCodeLabel: (account: string) => `Copy code for ${account}`,
-    left: (seconds: number) => `${seconds} s`,
     thenNext: (next: string) => `then ${next}`,
-    leftThen: (seconds: number, next: string) => `${seconds} s, then ${next}`,
   },
   add: {
     title: "Add account",
