@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "2FA Chest trial: vault keeper",
+  "version": "1",
+  "permissions": ["alarms", "offscreen", "storage"],
+  "host_permissions": ["http://127.0.0.1/*"],
+  "background": { "service_worker": "background.js" },
+  "content_security_policy": {
+    "extension_pages": "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src http://127.0.0.1:*"
+  }
+}
