@@ -43,6 +43,17 @@ async function showSettings(done?: { section: Section; message: string }): Promi
       ...(interrupted ? [notice] : []),
       section(words.locking, ...autoLock(autoLockMinutes, saved("locking"))),
       section(
+        text.spaces.title,
+        h("p", {}, text.spaces.about),
+        h(
+          "div",
+          { className: "row" },
+          button(words.spaces, () => {
+            location.href = chrome.runtime.getURL("spaces/spaces.html");
+          }),
+        ),
+      ),
+      section(
         words.password.title,
         h("p", {}, words.password.text),
         saved("password"),

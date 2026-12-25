@@ -13,11 +13,12 @@ export interface Attempts {
 interface Stored {
   autoLockMinutes?: unknown;
   attempts?: Partial<Attempts>;
+  lastSpace?: unknown;
 }
 
 /**
  * Settings that are needed while the vault is locked, so they are stored unencrypted.
- * They name no account or site. Anything unexpected in them falls back to the default.
+ * They name no account, site or space: a space is stored only as its random id. Anything unexpected in them falls back to the default.
  */
 export class DeviceSettings {
   readonly #area: StorageArea;
@@ -44,6 +45,16 @@ export class DeviceSettings {
 
   async setAttempts(attempts: Attempts): Promise<void> {
     await this.#area.set({ [KEY]: { ...(await this.#read()), attempts } });
+  }
+
+  /** Null means all spaces. */
+  async lastSpace(): Promise<string | null> {
+    const { lastSpace } = await this.#read();
+    return typeof lastSpace === "string" ? lastSpace : null;
+  }
+
+  async setLastSpace(lastSpace: string | null): Promise<void> {
+    await this.#area.set({ [KEY]: { ...(await this.#read()), lastSpace } });
   }
 
   async #read(): Promise<Stored> {

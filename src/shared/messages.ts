@@ -1,5 +1,6 @@
 import type { AccountChanges, NewAccount, Space } from "../core/account";
 import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
+import type { SpaceChange } from "../core/spaces";
 import type { Encrypted, VaultHeader } from "../vault/encryption";
 
 /** What a page may know about an account. The secret is not among it. */
@@ -74,6 +75,8 @@ export interface StateView {
   waitUntil: number | null;
   hasRecoveryKey: boolean;
   autoLockMinutes: number;
+  /** The space shown last, or null for all of them. It may be gone by now. */
+  lastSpace: string | null;
 }
 
 /** Everything needed to get back in without the old password, so it happens in one step. */
@@ -119,6 +122,8 @@ export interface PageCommands {
   previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
   editAccount: { request: EditRequest; reply: null };
   deleteAccount: { request: { id: string }; reply: null };
+  changeSpaces: { request: { change: SpaceChange }; reply: null };
+  setLastSpace: { request: { id: string | null }; reply: null };
 }
 
 export interface StoredRecord {
@@ -170,6 +175,7 @@ export interface KeeperCommands {
   /** `changed` is false if there is nothing to save. */
   editAccount: { request: EditRequest; reply: { changed: boolean } };
   deleteAccount: { request: { id: string }; reply: null };
+  changeSpaces: { request: { change: SpaceChange }; reply: { changed: boolean } };
   previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
   newCode: { request: { id: string }; reply: null };
   seal: { request: { name: SealedName; version: number }; reply: Encrypted };

@@ -11,6 +11,7 @@ import { type Bytes, fromBase64 } from "../core/bytes";
 import { hotp, nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
 import { makeSetupLink } from "../core/setup-link";
+import { changeSpaces, SPACE_COLORS, type SpaceChange } from "../core/spaces";
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
 import type {
@@ -34,12 +35,14 @@ import {
 } from "../vault/encryption";
 import { COUNTERS, UNDOABLE } from "../vault/safe-storage";
 
+type SpaceAction = "move-accounts" | `${Exclude<SpaceChange["kind"], "move-accounts">}-space`;
+
 /** What is encrypted as one version of the vault. The change is shown in the undo list. */
 interface VaultVersion {
   format: 1;
   savedAt: string;
   change: {
-    action: "create" | "add-account" | "edit-account" | "delete-account";
+    action: "create" | "add-account" | "edit-account" | "delete-account" | SpaceAction;
     subject: string;
   };
   data: VaultData;
@@ -112,7 +115,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       recoveryKey === undefined ? undefined : await recoveryKeyFrom(recoveryKey),
     );
     const first = this.#version("create", "", {
-      spaces: [{ id: crypto.randomUUID(), name: "Personal", color: "#2E8B62" }],
+      spaces: [{ id: crypto.randomUUID(), name: "Personal", color: SPACE_COLORS[0] ?? "" }],
       accounts: [],
     });
     const versions = { vault: 0, counters: 0 };
@@ -233,9 +236,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const unlocked = this.#use();
     const { counter, ...account } = checkNewAccount(request.account);
     const { data } = unlocked.vault;
-    if (!data.spaces.some((space) => space.id === account.spaceId)) {
-      throw new InvalidInputError("Unknown space");
-    }
+    checkSpace(data, account);
     const same = data.accounts.find(({ secret }) => secret === account.secret);
     if (same && request.evenIfDuplicate !== true) {
       const space = data.spaces.find(({ id }) => id === same.spaceId)?.name ?? "";
@@ -263,6 +264,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const { data } = unlocked.vault;
     const before = find(data, id);
     const after = changeAccount(before, changes);
+    checkSpace(data, after);
     if (JSON.stringify(after) === JSON.stringify(before)) return { changed: false };
     unlocked.pending.vault = this.#version("edit-account", accountLabel(after), {
       ...data,
@@ -280,6 +282,17 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       accounts: data.accounts.filter((account) => account !== deleted),
     });
     return null;
+  };
+
+  changeSpaces: Handlers<KeeperCommands>["changeSpaces"] = async ({ change }) => {
+    const unlocked = this.#use();
+    const before = unlocked.vault.data;
+    const { data, subject } = changeSpaces(before, change, () => crypto.randomUUID());
+    if (JSON.stringify(data) === JSON.stringify(before)) return { changed: false };
+    const { kind } = change;
+    const action = kind === "move-accounts" ? kind : (`${kind}-space` as const);
+    unlocked.pending.vault = this.#version(action, subject, data);
+    return { changed: true };
   };
 
   previewCode: Handlers<KeeperCommands>["previewCode"] = async ({ id, changes }) => {
@@ -434,6 +447,10 @@ async function recoveryKeyFrom(text: string): Promise<Bytes> {
   const key = await readRecoveryKey(text);
   if (!key) throw new InvalidInputError("Invalid recovery key");
   return key;
+}
+
+function checkSpace({ spaces }: VaultData, { spaceId }: { spaceId: string }): void {
+  if (!spaces.some(({ id }) => id === spaceId)) throw new InvalidInputError("Unknown space");
 }
 
 function find(data: VaultData, id: string): Account {

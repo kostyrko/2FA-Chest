@@ -1,4 +1,4 @@
-import { accountLabel, type NewAccount } from "../core/account";
+import { accountLabel, type NewAccount, type Space } from "../core/account";
 import { decodeBase32 } from "../core/base32";
 import { fromBase64, toBase64 } from "../core/bytes";
 import { nextCodeAt, totp } from "../core/otp";
@@ -12,6 +12,7 @@ import { codeSettings } from "../ui/code-settings";
 import { largeCode } from "../ui/copy-code";
 import { button, field, h } from "../ui/dom";
 import { icon } from "../ui/icons";
+import { spaceSelect } from "../ui/space";
 import { text } from "../ui/text.en";
 import { timeRing } from "../ui/time-ring";
 
@@ -19,7 +20,7 @@ const words = text.add;
 type Draft = Omit<NewAccount, "spaceId">;
 
 /** Paste a link or type the details, look at the result, and only then save it. */
-export function addAccount(onDone: () => void): HTMLElement {
+export function addAccount(spaces: Space[], spaceId: string, onDone: () => void): HTMLElement {
   const page = h("div", { className: "screen" });
   let suggestion = "";
   void openSite().then((name) => {
@@ -184,6 +185,7 @@ export function addAccount(onDone: () => void): HTMLElement {
     const nameInput = h("input", { type: "text", autocomplete: "off", value: draft.name });
     const issuer = issuerField(draft.issuer, suggested);
     const { periodSeconds } = draft;
+    const space = spaceSelect(spaces, spaceId);
     const problem = h("p", { className: "error" });
     problem.setAttribute("role", "alert");
     const save = h("button", { type: "submit", className: "primary" }, words.save);
@@ -194,6 +196,7 @@ export function addAccount(onDone: () => void): HTMLElement {
       { className: "whole" },
       issuer.box,
       field(words.name, nameInput).box,
+      ...(spaces.length > 1 ? [h("label", { className: "field" }, words.space, space)] : []),
       h("p", {}, periodSeconds === undefined ? words.checkCounted : words.check),
       problem,
       save,
@@ -205,8 +208,7 @@ export function addAccount(onDone: () => void): HTMLElement {
       if (accountLabel(named) === "") return;
       save.disabled = true;
       try {
-        const { spaces } = await askBackground("view", {});
-        const account = { ...named, spaceId: spaces[0]?.id ?? "" };
+        const account = { ...named, spaceId: space.value };
         const reply = await askBackground("addAccount", { account, evenIfDuplicate });
         if ("added" in reply) return onDone();
         const { duplicateOf } = reply;

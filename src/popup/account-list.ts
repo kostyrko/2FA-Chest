@@ -1,4 +1,4 @@
-import { accountLabel } from "../core/account";
+import { accountLabel, type Space } from "../core/account";
 import { CommandError } from "../shared/errors";
 import type { AccountView, VaultView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
@@ -6,6 +6,7 @@ import { groupDigits } from "../ui/code";
 import { codeButton, copying } from "../ui/copy-code";
 import { button, h } from "../ui/dom";
 import { icon } from "../ui/icons";
+import { spaceDot, spaceSelect } from "../ui/space";
 import { text } from "../ui/text.en";
 import { timeRing } from "../ui/time-ring";
 
@@ -22,8 +23,14 @@ interface Shown {
 }
 
 /** The list of accounts, which keeps its codes current for as long as it is on screen. */
-export async function accountList(onAdd: () => void): Promise<HTMLElement> {
+export async function accountList(
+  onAdd: (spaces: Space[], spaceId: string) => void,
+): Promise<HTMLElement> {
   let view: VaultView = await askBackground("view", {});
+  const { spaces } = view;
+  const { lastSpace } = await askBackground("state", {});
+  // Null shows all spaces, as it does when the last one was deleted.
+  let chosen = spaces.find(({ id }) => id === lastSpace)?.id ?? null;
   const search = h("input", { type: "search", placeholder: words.search, spellcheck: false });
   search.setAttribute("aria-label", words.search);
   const list = h("ul", { className: "accounts" });
@@ -33,13 +40,20 @@ export async function accountList(onAdd: () => void): Promise<HTMLElement> {
   settings.append(icon("settings"));
   settings.title = words.settings;
   settings.setAttribute("aria-label", words.settings);
-  const add = button("", onAdd);
+  const add = button("", () => onAdd(spaces, chosen ?? spaces[0]?.id ?? ""));
   add.append(icon("add"), words.add);
   const lid = h("header", { className: "lid" });
   const top = h(
     "div",
     { className: "row" },
-    h("strong", {}, text.appName),
+    spaces.length > 1
+      ? switcher(spaces, chosen, (id) => {
+          chosen = id;
+          // Only a convenience for the next time, so a failure is not worth a message.
+          askBackground("setLastSpace", { id }).catch(() => {});
+          draw();
+        })
+      : h("strong", {}, text.appName),
     h("span", { className: "spacer" }),
     settings,
     lock,
@@ -68,17 +82,24 @@ export async function accountList(onAdd: () => void): Promise<HTMLElement> {
   const draw = () => {
     const query = search.value.trim();
     // The keeper puts the pinned accounts first. A search looks through all of them alike.
-    const first = view.accounts[0];
-    onLid = query === "" && first?.pinned ? pinnedAccount(first, newCode) : undefined;
+    const isHere = ({ spaceId }: AccountView) =>
+      query !== "" || chosen === null || spaceId === chosen;
+    // Where accounts of several spaces can stand together, each one says where it belongs.
+    const isMixed = spaces.length > 1 && (query !== "" || chosen === null);
+    const spaceOf = (account: AccountView) => (isMixed ? spaceName(account, view) : "");
+    const first = view.accounts.find(isHere);
+    onLid =
+      query === "" && first?.pinned ? pinnedAccount(first, spaceOf(first), newCode) : undefined;
     lid.replaceChildren(top, ...(onLid ? [onLid.element] : []));
     lid.classList.toggle("has-latch", onLid !== undefined);
     const found = view.accounts.filter(
-      (account) => account.id !== onLid?.id && matches(account, view, query),
+      (account) => account.id !== onLid?.id && isHere(account) && matches(account, view, query),
     );
-    rows = found.map((account) => accountRow(account, newCode));
+    rows = found.map((account) => accountRow(account, spaceOf(account), newCode));
     if (rows.length > 0) list.replaceChildren(...rows.map((row) => row.element));
     else {
-      const message = query === "" ? words.empty : words.nothingFound(query);
+      const empty = view.accounts.length > 0 ? words.emptySpace : words.empty;
+      const message = query === "" ? empty : words.nothingFound(query);
       list.replaceChildren(...(onLid ? [] : [h("li", { className: "none" }, message)]));
     }
   };
@@ -130,18 +151,40 @@ export async function accountList(onAdd: () => void): Promise<HTMLElement> {
 }
 
 function matches(account: AccountView, view: VaultView, query: string): boolean {
-  const space = view.spaces.find(({ id }) => id === account.spaceId)?.name ?? "";
-  const searched = `${account.issuer} ${account.name} ${space}`.toLocaleLowerCase();
+  const searched =
+    `${account.issuer} ${account.name} ${spaceName(account, view)}`.toLocaleLowerCase();
   return query
     .toLocaleLowerCase()
     .split(/\s+/)
     .every((word) => searched.includes(word));
 }
 
+const spaceName = ({ spaceId }: AccountView, { spaces }: VaultView) =>
+  spaces.find(({ id }) => id === spaceId)?.name ?? "";
+
+/** Shows which space the list is of, and changes it. */
+function switcher(spaces: Space[], start: string | null, onChange: (id: string | null) => void) {
+  const select = spaceSelect(spaces, start, true);
+  select.setAttribute("aria-label", words.space);
+  const label = h("label", { className: "switcher" });
+  const showDot = (id: string | null) => {
+    const space = spaces.find((each) => each.id === id);
+    label.replaceChildren(...(space ? [spaceDot(space.color)] : []), select, icon("down"));
+  };
+  showDot(start);
+  select.addEventListener("change", () => {
+    const id = select.value || null;
+    showDot(id);
+    onChange(id);
+    select.focus();
+  });
+  return label;
+}
+
 type NewCode = (id: string) => Promise<void>;
 
 /** The first pinned account, with its code on the lid and copying as the main action. */
-function pinnedAccount(first: AccountView, newCode: NewCode): Shown {
+function pinnedAccount(first: AccountView, space: string, newCode: NewCode): Shown {
   const code = codeOf(first, "code large");
   const below = h("div", { className: "below" });
   let isCopied = false;
@@ -183,7 +226,7 @@ function pinnedAccount(first: AccountView, newCode: NewCode): Shown {
     h(
       "div",
       { className: "pinned" },
-      h("div", { className: "row" }, ...namesOf(first)),
+      h("div", { className: "row" }, ...namesOf(first, space)),
       h(
         "div",
         { className: "row" },
@@ -214,7 +257,7 @@ function pinnedAccount(first: AccountView, newCode: NewCode): Shown {
 }
 
 /** The whole row copies the code. Editing is a second button beside it. */
-function accountRow(first: AccountView, newCode: NewCode): Shown {
+function accountRow(first: AccountView, space: string, newCode: NewCode): Shown {
   const code = codeOf(first, "code");
   const below = h("span", { className: "below" });
   let isCopied = false;
@@ -248,7 +291,7 @@ function accountRow(first: AccountView, newCode: NewCode): Shown {
   );
   const use = () => (code.current().code === "" ? newCode(first.id) : copy());
   copyButton.append(
-    h("span", { className: "who" }, ...namesOf(first)),
+    h("span", { className: "who" }, ...namesOf(first, space)),
     h("span", { className: "what" }, code.element, ask, below),
     code.ring,
     symbol,
@@ -310,9 +353,10 @@ function showBelow(line: HTMLElement, isCopied: boolean, soon: boolean, nextCode
   else setText(line, soon ? words.thenNext(groupDigits(nextCode)) : "");
 }
 
-const namesOf = ({ issuer, name }: AccountView) => [
+/** The space comes first, because a long account name is cut off at the end. */
+const namesOf = ({ issuer, name }: AccountView, space: string) => [
   h("strong", {}, issuer || name),
-  h("span", { className: "quiet" }, issuer ? name : ""),
+  h("span", { className: "quiet" }, [space, issuer ? name : ""].filter(Boolean).join(" · ")),
 ];
 
 function editButton(account: AccountView, className: string): HTMLElement {

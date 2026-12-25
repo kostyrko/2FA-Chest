@@ -1,0 +1,95 @@
+.spaces {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.spaces li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 60px;
+}
+
+.spaces li + li {
+  border-top: 1px solid var(--divider);
+}
+
+.spaces .who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.spaces button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.spaces .square {
+  width: 44px;
+  padding: 0;
+}
+
+.accounts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.accounts .check {
+  overflow-wrap: anywhere;
+}
+
+fieldset {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.colours {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 8px;
+}
+
+.colours input[type="radio"] {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  appearance: none;
+  cursor: pointer;
+}
+
+/* A ring with a gap, so that the choice does not depend on the colour itself. */
+.colours input[type="radio"]:checked {
+  box-shadow:
+    0 0 0 3px var(--background),
+    0 0 0 6px var(--text);
+}
+
+.colours input[type="radio"]:focus-visible {
+  outline-offset: 8px;
+}
+
+section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding-top: 20px;
+  border-top: 1px solid var(--divider);
+}
+
+section h2 {
+  font-size: 20px;
+  line-height: 28px;
+}
+
+section select {
+  width: auto;
+  min-width: 200px;
+}
