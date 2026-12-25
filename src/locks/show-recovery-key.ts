@@ -5,6 +5,8 @@ import { text } from "../ui/text.en";
 const words = text.recoveryKey;
 
 export interface RecoveryKeyStep {
+  /** Shown in the corner of the lid, such as the number of the step. */
+  corner: string;
   intro: () => Node[];
   key: string;
   nextLabel: string;
@@ -18,9 +20,8 @@ export interface RecoveryKeyStep {
 /** Shows a new recovery key once. It is not kept anywhere, so the user has to store it. */
 export function showRecoveryKey(step: RecoveryKeyStep): void {
   const { key, onSkip } = step;
-  // Three groups in each line are easier to copy by hand than one long line.
   const lines = (key.match(/.{1,15}/g) ?? []).map((line) => h("span", {}, line));
-  const shown = h("p", { className: "passphrase recovery-key" }, ...lines);
+  const shown = h("p", { className: "tray recovery-key" }, ...lines);
   const copy = button(words.copy, async () => {
     await navigator.clipboard.writeText(key);
     copy.textContent = words.copied;
@@ -45,6 +46,7 @@ export function showRecoveryKey(step: RecoveryKeyStep): void {
   });
   showStep(
     words.title,
+    step.corner,
     ...step.intro(),
     h("p", { className: "print-only" }, words.printed),
     h("p", {}, words.intro),
@@ -55,10 +57,10 @@ export function showRecoveryKey(step: RecoveryKeyStep): void {
       button(words.print, () => window.print()),
       copy,
     ),
-    h("p", {}, words.warning),
+    h("p", {}, h("strong", {}, words.keepAway), words.warning),
     h("label", { className: "check" }, stored, words.stored),
     problem,
     h("div", { className: "row" }, next, back),
-    ...(onSkip ? [h("div", {}, button(words.skip, onSkip, "link"))] : []),
+    ...(onSkip ? [button(words.skip, onSkip, "link")] : []),
   );
 }

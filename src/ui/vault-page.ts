@@ -2,6 +2,7 @@ import { CommandError } from "../shared/errors";
 import type { LockedNotice } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { button, field, h } from "./dom";
+import { icon } from "./icons";
 import { text } from "./text.en";
 
 export interface VaultPage {
@@ -70,12 +71,17 @@ function showLocked(waitUntil: number | null, problem = ""): void {
   });
   const password = field(words.password, input, reveal);
   const unlock = h("button", { type: "submit", className: "primary" }, words.unlock);
-  const form = h("form", { className: "panel locked" });
+  const form = h("form", { className: "locked" });
   form.append(
-    h("img", { className: "mark", src: "../icons/128.png", alt: "" }),
-    h("h1", {}, words.title),
-    password.box,
-    unlock,
+    h(
+      "div",
+      { className: "lid" },
+      icon("lock"),
+      h("h1", {}, words.title),
+      password.box,
+      h("div", { className: "latch" }, unlock),
+    ),
+    password.message,
     button(
       words.forgot,
       async () => {

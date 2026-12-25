@@ -11,16 +11,15 @@ const words = text.setup;
 const STEPS = 3;
 document.title = words.title;
 
-const step = (number: number) =>
-  h("p", { className: "quiet" }, `${text.appName} · ${words.step(number, STEPS)}`);
+const step = (number: number) => words.step(number, STEPS);
 
 const isTested = navigator.platform.startsWith("Mac");
 
 function start(): void {
   choosePassword({
+    corner: step(1),
     intro: () => [
-      step(1),
-      h("p", {}, words.headline),
+      h("p", { className: "quiet" }, words.headline),
       ...(isTested ? [] : [h("p", { className: "quiet" }, words.untested)]),
     ],
     onChosen: async (password, goBack) => recoveryKey(password, await newRecoveryKey(), goBack),
@@ -30,7 +29,8 @@ function start(): void {
 function recoveryKey(password: string, key: string, onBack: () => void): void {
   const returnHere = () => recoveryKey(password, key, onBack);
   showRecoveryKey({
-    intro: () => [step(2)],
+    corner: step(2),
+    intro: () => [],
     key,
     nextLabel: text.recoveryKey.next,
     onStored: async () => {
@@ -81,7 +81,7 @@ function goodToKnow(chosen: { password: string; recoveryKey?: string }, onBack: 
   );
 }
 
-const finished = (title: string, message: string) => showStep(title, h("p", {}, message));
+const finished = (title: string, message: string) => showStep(title, "", h("p", {}, message));
 
 const { vault } = await askBackground("state", {});
 if (vault === "none") start();
