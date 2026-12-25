@@ -55,7 +55,54 @@ export const text = {
   list: {
     lock: "Lock now",
     empty: "No accounts yet.",
-    emptyHint: "Early development build: adding accounts comes next.",
+    add: "Add account",
+    search: "Search accounts",
+    nothingFound: (query: string) => `Nothing found for “${query}”.`,
+    copy: "Copy",
+    copied: "Copied",
+    copyLabel: (account: string) => `Copy the code for ${account}`,
+    left: (seconds: number) => `${seconds} s`,
+    leftThen: (seconds: number, next: string) => `${seconds} s, then ${next}`,
+  },
+  add: {
+    title: "Add account",
+    back: "Back",
+    link: "Paste a setup link",
+    linkField: "Setup link, starting with otpauth://",
+    manual: "Enter by hand",
+    next: "Continue",
+    issuer: "Site or company",
+    name: "Account name",
+    secret: "Secret",
+    advanced: "Advanced",
+    hash: "Hash",
+    digits: "Digits",
+    period: "Seconds per code",
+    previewTitle: "Check before saving",
+    codeNow: "Code now",
+    settings: (hash: string, digits: number, seconds: number) =>
+      `${hash}, ${digits} digits, ${seconds} s`,
+    check: "Check that the site accepts this code before you close its setup page.",
+    save: "Save",
+    saveAnyway: "Add it anyway",
+    duplicate: (account: string, space: string) =>
+      `This secret is already in your vault: ${account}, in ${space}.`,
+    problems: {
+      "not-a-link": "This is not a setup link. It should start with otpauth://.",
+      type: (value: string) =>
+        value === "hotp"
+          ? "This link is for counter-based codes, which are not supported yet. Nothing was added."
+          : `This link asks for a type of code we don't support (${value}). Nothing was added.`,
+      secret: "The secret has a wrong character, or part of it is missing.",
+      hash: (value: string) =>
+        `This link asks for a hash we don't support (${value}). Nothing was added.`,
+      digits: (value: string) =>
+        `This link asks for codes with ${value} digits. We support 6, 7 and 8. Nothing was added.`,
+      period: "Use a whole number of seconds, from 1.",
+      other: (value: string) =>
+        `This link has a setting we don't support (${value}). Nothing was added.`,
+      name: "Enter a site or an account name.",
+    },
   },
   damaged: {
     title: "Your vault could not be read",

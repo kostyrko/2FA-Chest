@@ -8,6 +8,7 @@
   --divider: light-dark(#dce2de, #2c3631);
   --action: light-dark(#1f6b4f, #6fcba4);
   --on-action: light-dark(#ffffff, #121714);
+  --attention: light-dark(#8a5200, #f0b25a);
   --danger: light-dark(#b3261e, #ff8a80);
 }
 
@@ -36,7 +37,8 @@ h1 {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
   color: inherit;
   min-height: 36px;
@@ -72,7 +74,8 @@ button:disabled {
   cursor: default;
 }
 
-input:not([type="checkbox"]) {
+input:not([type="checkbox"]),
+select {
   width: 100%;
   padding: 0 10px;
 }
@@ -84,6 +87,11 @@ input[type="checkbox"] {
   min-height: 0;
   margin: 1px 0 0;
   accent-color: var(--action);
+}
+
+::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
 }
 
 :focus-visible:not(h1) {

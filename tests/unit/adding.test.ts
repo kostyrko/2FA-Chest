@@ -1,0 +1,96 @@
+import { expect, test } from "vitest";
+import { decodeBase32 } from "../../src/core/base32";
+import { toBase64, utf8 } from "../../src/core/bytes";
+import { LinkError, readSetupLink } from "../../src/core/setup-link";
+
+test("base32 matches every value published in RFC 4648", () => {
+  for (const [text, encoded] of [
+    ["f", "MY======"],
+    ["fo", "MZXQ===="],
+    ["foo", "MZXW6==="],
+    ["foob", "MZXW6YQ="],
+    ["fooba", "MZXW6YTB"],
+    ["foobar", "MZXW6YTBOI======"],
+  ] as const) {
+    expect(decodeBase32(encoded)).toEqual(utf8(text));
+    expect(decodeBase32(encoded.replaceAll("=", "").toLowerCase())).toEqual(utf8(text));
+  }
+  expect(decodeBase32(" mzxw 6ytb-oi ")).toEqual(utf8("foobar"));
+});
+
+test("a secret with a wrong character or a missing part is refused", () => {
+  for (const wrong of [
+    "",
+    "  ",
+    "====",
+    "MZXW0",
+    "MZXW1",
+    "MZXW8",
+    "MZXWé",
+    "M=ZXW6",
+    "M",
+    "MZX",
+  ]) {
+    expect(decodeBase32(wrong), wrong).toBeUndefined();
+  }
+});
+
+const SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+const secret = toBase64(utf8("12345678901234567890"));
+
+test("setup links are read, and missing settings get the usual values", () => {
+  expect(readSetupLink(` otpauth://totp/Example:mikolaj%40example.org?secret=${SECRET} `)).toEqual({
+    type: "totp",
+    issuer: "Example",
+    name: "mikolaj@example.org",
+    secret,
+    hash: "SHA-1",
+    digits: 6,
+    periodSeconds: 30,
+  });
+  expect(
+    readSetupLink(
+      `otpauth://totp/Old%20name%3A%20a?issuer=New+name&secret=${SECRET}&algorithm=sha256&digits=8&period=60`,
+    ),
+  ).toMatchObject({
+    issuer: "New name",
+    name: "a",
+    hash: "SHA-256",
+    digits: 8,
+    periodSeconds: 60,
+  });
+  expect(readSetupLink(`otpauth://totp/just-a-name?secret=${SECRET}`)).toMatchObject({
+    issuer: "",
+    name: "just-a-name",
+  });
+  expect(readSetupLink(`otpauth://totp/100%?secret=${SECRET}`)).toMatchObject({ name: "100%" });
+});
+
+test("a setting that is given but unknown is never replaced by a guess", () => {
+  const good = `otpauth://totp/a?secret=${SECRET}`;
+  for (const [link, problem, value] of [
+    ["", "not-a-link", ""],
+    ["https://example.org", "not-a-link", ""],
+    [`otpauth://hotp/a?secret=${SECRET}&counter=1`, "type", "hotp"],
+    ["otpauth://totp/a", "secret", ""],
+    ["otpauth://totp/a?secret=189", "secret", ""],
+    [`${good}&algorithm=MD5`, "hash", "MD5"],
+    [`${good}&algorithm=`, "hash", ""],
+    [`${good}&digits=5`, "digits", "5"],
+    [`${good}&digits=six`, "digits", "six"],
+    [`${good}&period=0`, "period", "0"],
+    [`${good}&period=1.5`, "period", "1.5"],
+    [`${good}&period=-30`, "period", "-30"],
+    [`${good}&secret=${SECRET.slice(8)}`, "other", "secret"],
+    [`${good}&encoder=steam`, "other", "encoder"],
+  ] as const) {
+    let caught: unknown;
+    try {
+      readSetupLink(link);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught, link).toBeInstanceOf(LinkError);
+    expect(caught, link).toMatchObject({ problem, value });
+  }
+});

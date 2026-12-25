@@ -1,7 +1,7 @@
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { type BrowserContext, test as base, chromium } from "@playwright/test";
+import { type BrowserContext, test as base, chromium, type Page } from "@playwright/test";
 
 export const DIST = resolve(import.meta.dirname, "../../dist");
 
@@ -26,6 +26,12 @@ export const test = base.extend<{
   browser2fa: async ({}, use) => {
     const profile = await mkdtemp(join(tmpdir(), "2fa-chest-"));
     const launched = await launch(profile, DIST);
+    // Installing opens setup in a new tab. A page behind that tab would react slowly,
+    // so tests open their own pages only after it.
+    const isSetup = (page: Page) => page.url().endsWith("/setup/setup.html");
+    while (!launched.context.pages().some(isSetup)) {
+      await new Promise((done) => setTimeout(done, 20));
+    }
     await use(launched);
     await launched.context.close();
     await rm(profile, { recursive: true, force: true });

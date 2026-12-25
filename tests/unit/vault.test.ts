@@ -57,7 +57,9 @@ class TestExtension {
 
   async add() {
     const { spaces } = await this.service.view({});
-    return this.service.addAccount({ account: newAccount(spaces[0]?.id ?? "") });
+    const account = newAccount(spaces[0]?.id ?? "");
+    const reply = await this.service.addAccount({ account, evenIfDuplicate: true });
+    return "added" in reply ? reply.added : "";
   }
 }
 
@@ -105,7 +107,8 @@ test("set up, add an account, lock and unlock", async () => {
 
 test("no answer holds a secret, and storage holds nothing readable", async () => {
   await extension.service.setup({ password: PASSWORD });
-  const { id } = await extension.add();
+  const id = await extension.add();
+  expect(id).not.toBe("");
   await extension.service.view({});
   const account = newAccount("");
 
@@ -176,6 +179,21 @@ test("a change that could not be saved is not shown", async () => {
   area.onWrite = (_, apply) => apply();
   await extension.add();
   expect((await service.view({})).accounts).toHaveLength(1);
+});
+
+test("the same secret is added twice only if the user insists, and the newest comes first", async () => {
+  const { service } = extension;
+  await service.setup({ password: PASSWORD });
+  await extension.add();
+  const spaceId = (await service.view({})).spaces[0]?.id ?? "";
+  const account = { ...newAccount(spaceId), issuer: "Second" };
+  expect(await service.addAccount({ account })).toEqual({
+    duplicateOf: { issuer: "Zebra Bank", name: "tester-one", space: "Personal" },
+  });
+  expect((await service.view({})).accounts).toHaveLength(1);
+  await service.addAccount({ account, evenIfDuplicate: true });
+  const issuers = (await service.view({})).accounts.map(({ issuer }) => issuer);
+  expect(issuers).toEqual(["Second", "Zebra Bank"]);
 });
 
 test("changes from two pages at once are all kept", async () => {

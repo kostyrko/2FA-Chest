@@ -119,9 +119,9 @@ export class VaultService implements Handlers<PageCommands> {
   addAccount: Handlers<PageCommands>["addAccount"] = (request) =>
     this.#inTurn(async () => {
       await this.#syncKeeper();
-      const added = await this.#options.askKeeper("addAccount", request);
-      await this.#save([]);
-      return added;
+      const reply = await this.#options.askKeeper("addAccount", request);
+      if ("added" in reply) await this.#save([]);
+      return reply;
     });
 
   async #waitUntil(): Promise<number | null> {
