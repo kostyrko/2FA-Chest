@@ -258,6 +258,17 @@ footer {
   margin-top: auto;
 }
 
+/* Scanning comes first on its screen, not at the bottom. */
+.body > .primary {
+  margin-top: 0;
+}
+
+/* A choice may be a long name. */
+.body > .secondary {
+  padding: 8px 14px;
+  overflow-wrap: anywhere;
+}
+
 .preview {
   padding: 12px 4px 8px;
 }

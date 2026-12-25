@@ -3,6 +3,8 @@ import { decodeBase32 } from "../core/base32";
 import { fromBase64, toBase64 } from "../core/bytes";
 import { nextCodeAt, totp } from "../core/otp";
 import { LinkError, readPasted } from "../core/setup-link";
+import { siteName } from "../core/site-name";
+import { codesInFile, codesOnPage } from "../qr/pictures";
 import { CommandError } from "../shared/errors";
 import { askBackground } from "../shared/messaging";
 import { groupDigits } from "../ui/code";
@@ -19,11 +21,27 @@ type Draft = Omit<NewAccount, "spaceId">;
 /** Paste a link or type the details, look at the result, and only then save it. */
 export function addAccount(onDone: () => void): HTMLElement {
   const page = h("div", { className: "screen" });
+  let suggestion = "";
+  void openSite().then((name) => {
+    suggestion = name;
+  });
+  let pastePicture: ((file: Blob) => void) | undefined;
+  const onPaste = (event: ClipboardEvent) => {
+    if (!page.isConnected) return document.removeEventListener("paste", onPaste);
+    const files = [...(event.clipboardData?.files ?? [])];
+    const picture = files.find(({ type }) => type.startsWith("image/"));
+    if (!picture || !pastePicture) return;
+    event.preventDefault();
+    pastePicture(picture);
+  };
+  // On the document, because a click beside the field takes the focus out of the page's elements.
+  document.addEventListener("paste", onPaste);
   const show = (title: string, onBack: () => void, content: Node[], onLid: Node[] = []) => {
     const back = button("", onBack, "on-lid square");
     back.append(icon("back"));
     back.title = words.back;
     back.setAttribute("aria-label", words.back);
+    pastePicture = undefined;
     page.replaceChildren(
       h(
         "header",
@@ -33,42 +51,102 @@ export function addAccount(onDone: () => void): HTMLElement {
       ),
       h("div", { className: "body" }, ...content),
     );
-    page.querySelector<HTMLElement>("input, .primary")?.focus();
+    const first = page.querySelector<HTMLElement>("input, .primary");
+    // With a suggested name, the next thing to fill in comes after it.
+    const inputs = first instanceof HTMLInputElement ? [...page.querySelectorAll("input")] : [];
+    (inputs.find(({ value }) => value === "") ?? first)?.focus();
   };
 
   const start = () => {
     const input = h("input", { type: "text", autocomplete: "off" });
     const link = field(words.pasteField, input);
+    const notScanned = h("p", { className: "error" });
+    notScanned.setAttribute("role", "alert");
     const form = h(
       "form",
       {},
-      h("p", {}, words.where),
+      h("p", { className: "quiet" }, words.or),
       link.box,
-      h("button", { type: "submit", className: "primary" }, words.next),
+      h(
+        "div",
+        { className: "row" },
+        h("button", { type: "submit", className: "secondary" }, words.next),
+        button(words.manual, () => byHand(), "link"),
+      ),
     );
     form.addEventListener("submit", (event) => {
       event.preventDefault();
+      notScanned.textContent = "";
       try {
         const pasted = readPasted(input.value);
         if ("secret" in pasted) byHand(undefined, pasted.secret);
-        else preview(pasted.account, start);
+        else preview(pasted.account, start, suggestion);
       } catch (error) {
-        if (!(error instanceof LinkError)) throw error;
-        const message = words.problems[error.problem];
-        link.say(typeof message === "string" ? message : message(error.value));
+        link.say(problemIn(error));
       }
     });
-    show(words.title, onDone, [form, button(words.manual, () => byHand())]);
+    /** Shows what was found, or why nothing was. */
+    const look = async (
+      codes: () => Promise<string[]>,
+      none: string,
+      failed: string,
+      say: (problem: string) => void,
+    ) => {
+      notScanned.textContent = "";
+      link.say("");
+      scan.disabled = true;
+      scan.textContent = words.scanning;
+      let found: string[] | undefined;
+      try {
+        found = await codes();
+      } catch {
+        // Told below. Chrome's own words are for developers.
+      }
+      scan.disabled = false;
+      scan.textContent = words.scan;
+      // The user may have gone on, or the vault may be locked by now.
+      if (!scan.isConnected) return;
+      if (!found) return say(failed);
+      if (found.length === 0) return say(none);
+      const read = readCodes(found);
+      if (read.accounts.length > 1) choose(read.accounts);
+      else if (read.accounts[0]) preview(read.accounts[0], start, suggestion);
+      else say(read.problem);
+    };
+    const problems = words.problems;
+    const scan = button(
+      words.scan,
+      () =>
+        look(codesOnPage, problems["no-code"], problems["no-page"], (problem) => {
+          notScanned.textContent = problem;
+          scan.focus();
+        }),
+      "primary",
+    );
+    const none = problems["no-code-pasted"];
+    show(words.title, onDone, [h("p", {}, words.where), scan, notScanned, form]);
+    pastePicture = (file) => look(() => codesInFile(file), none, none, link.say);
+  };
+
+  const choose = (accounts: Draft[]) => {
+    const choices = accounts.map((account) =>
+      button(accountLabel(account) || words.noName, () =>
+        preview(account, () => choose(accounts), suggestion),
+      ),
+    );
+    show(words.choose, start, [h("p", {}, words.several), ...choices]);
+    choices[0]?.focus();
   };
 
   const byHand = (draft?: Draft, typedSecret = "") => {
+    // Someone who comes back to this form has already seen the suggestion.
+    const issuer = issuerField(draft?.issuer ?? "", draft ? "" : suggestion);
     const inputs = {
-      issuer: h("input", { type: "text", autocomplete: "off", value: draft?.issuer ?? "" }),
+      issuer: issuer.input,
       name: h("input", { type: "text", autocomplete: "off", value: draft?.name ?? "" }),
       secret: h("input", { type: "text", autocomplete: "off", value: typedSecret }),
     };
     const settings = codeSettings("adding", draft);
-    const issuer = field(words.issuer, inputs.issuer);
     const name = field(words.name, inputs.name);
     const secret = field(words.secret, inputs.secret);
     const advanced = h("details", {}, h("summary", {}, words.advanced), ...settings.fields);
@@ -101,11 +179,10 @@ export function addAccount(onDone: () => void): HTMLElement {
     show(words.manual, start, [form]);
   };
 
-  const preview = (draft: Draft, onBack: () => void) => {
+  const preview = (draft: Draft, onBack: () => void, suggested = "") => {
     // A link may carry no name at all, so both can still be changed here.
-    const issuerInput = h("input", { type: "text", autocomplete: "off", value: draft.issuer });
     const nameInput = h("input", { type: "text", autocomplete: "off", value: draft.name });
-    const issuer = field(words.issuer, issuerInput);
+    const issuer = issuerField(draft.issuer, suggested);
     const { periodSeconds } = draft;
     const problem = h("p", { className: "error" });
     problem.setAttribute("role", "alert");
@@ -123,7 +200,7 @@ export function addAccount(onDone: () => void): HTMLElement {
     );
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const named = { ...draft, issuer: issuerInput.value.trim(), name: nameInput.value.trim() };
+      const named = { ...draft, issuer: issuer.input.value.trim(), name: nameInput.value.trim() };
       issuer.say(accountLabel(named) === "" ? words.problems.name : "");
       if (accountLabel(named) === "") return;
       save.disabled = true;
@@ -148,8 +225,48 @@ export function addAccount(onDone: () => void): HTMLElement {
 
   start();
   // The page gets its focus only after it has been put on screen.
-  queueMicrotask(() => page.querySelector("input")?.focus());
+  queueMicrotask(() => page.querySelector<HTMLElement>("input, .primary")?.focus());
   return page;
+}
+
+/** A site's field with the name of the open site in it, if there is nothing better. */
+function issuerField(value: string, suggestion: string) {
+  const input = h("input", { type: "text", autocomplete: "off", value: value || suggestion });
+  const issuer = field(words.issuer, input);
+  if (value === "" && suggestion !== "") {
+    const hint = h("p", { className: "quiet" }, words.suggested);
+    input.addEventListener("input", () => hint.remove(), { once: true });
+    issuer.box.append(hint);
+  }
+  return { ...issuer, input };
+}
+
+/** Chrome tells the address only for the page on which the user opened the extension. */
+async function openSite(): Promise<string> {
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  return siteName(tab?.url, tab?.title);
+}
+
+function problemIn(error: unknown): string {
+  if (!(error instanceof LinkError)) throw error;
+  const message = words.problems[error.problem];
+  return typeof message === "string" ? message : message(error.value);
+}
+
+/** Reads the setup links among the texts found. Without any, tells the first problem. */
+function readCodes(found: string[]): { accounts: Draft[]; problem: string } {
+  const accounts: Draft[] = [];
+  let problem = "";
+  for (const content of found) {
+    if (!/^otpauth/i.test(content)) continue;
+    try {
+      const read = readPasted(content);
+      if ("account" in read) accounts.push(read.account);
+    } catch (error) {
+      problem ||= problemIn(error);
+    }
+  }
+  return { accounts, problem: problem || words.problems["not-for-codes"] };
 }
 
 /** The code of a time-based account, which follows the time while it is on screen. */

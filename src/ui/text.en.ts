@@ -113,8 +113,14 @@ export const text = {
   add: {
     title: "Add account",
     back: "Back",
-    where:
-      "Open the site's page for setting up 2FA. Next to the QR code it shows a secret, a row of letters and digits. If you see only the QR code, look for “Can't scan it?”.",
+    where: "Open the site's page for setting up 2FA, so that its QR code is visible.",
+    scan: "Scan the QR code on this page",
+    scanning: "Looking for a QR code…",
+    or: "Or copy one of these from the page and paste it here: the picture of the QR code, the secret, or a setup link. The secret is a row of letters and digits, often under “Can't scan it?”.",
+    choose: "Choose an account",
+    several: "There is more than one QR code. Which one do you want to add?",
+    noName: "No name",
+    suggested: "Suggested from the open page.",
     pasteField: "Secret or setup link",
     manual: "Enter by hand",
     next: "Continue",
@@ -147,6 +153,12 @@ export const text = {
         "This is the address of a web page. Paste the secret that the page shows, the row of letters and digits near the QR code.",
       export:
         "This is an export from Google Authenticator, which we can't read yet. Nothing was added.",
+      "no-page":
+        "We can't see this page. Chrome keeps some pages closed to extensions. Copy the QR code or the secret from it instead.",
+      "no-code":
+        "No QR code found. Make it fully visible or larger, and try again. You can also paste the secret below.",
+      "no-code-pasted": "No QR code found in this picture.",
+      "not-for-codes": "This QR code is for something else, not for 2FA. Nothing was added.",
       unknown:
         "This is not a secret or a setup link. A secret has only letters and the digits 2 to 7. A setup link starts with otpauth://.",
       type: (value: string) =>
