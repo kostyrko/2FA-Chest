@@ -9,6 +9,7 @@ import {
 import { type Bytes, fromBase64 } from "../core/bytes";
 import { nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
+import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
 import type { AccountView, Handlers, KeeperCommands, StoredVault } from "../shared/messages";
 import { MIN_PASSWORD_LENGTH } from "../shared/password-rules";
@@ -22,8 +23,6 @@ import {
   unlockVaultKey,
 } from "../vault/encryption";
 import { UNDOABLE } from "../vault/safe-storage";
-
-const MAX_MINUTES = 60;
 
 /** What is encrypted as one version of the vault. The change is shown in the undo list. */
 interface VaultVersion {
@@ -119,6 +118,45 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const current = await this.#read(changed.key, vault);
     this.#open(locks, changed.key, autoLockMinutes, vault.version, current);
     return changed.header;
+  };
+
+  checkPassword: Handlers<KeeperCommands>["checkPassword"] = async ({ password, header }) => {
+    this.#use();
+    await unlockVaultKey(header, { password }, this.#options.argon2id);
+    return null;
+  };
+
+  changeLocks: Handlers<KeeperCommands>["changeLocks"] = async (request) => {
+    const { password, newPassword, newRecoveryKey, header, vault } = request;
+    if (newPassword !== undefined && newPassword.length < MIN_PASSWORD_LENGTH) {
+      throw new CommandError("weak-password");
+    }
+    this.#use();
+    const locks = this.#locks;
+    const changed = await changeLocks(
+      header,
+      { password },
+      {
+        ...(newPassword === undefined ? {} : { password: newPassword }),
+        ...(newRecoveryKey === undefined
+          ? {}
+          : {
+              recoveryKey: newRecoveryKey === null ? null : await recoveryKeyFrom(newRecoveryKey),
+            }),
+      },
+      this.#options.argon2id,
+    );
+    // The new locks must open the accounts that are stored now.
+    await this.#read(changed.key, vault);
+    this.#required();
+    if (locks !== this.#locks) throw new CommandError("locked");
+    return changed.header;
+  };
+
+  setAutoLock: Handlers<KeeperCommands>["setAutoLock"] = async ({ minutes }) => {
+    this.#use().autoLockMilliseconds = autoLockTime(minutes);
+    this.#lockIfDue();
+    return null;
   };
 
   lock = async () => {
@@ -235,11 +273,9 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     current: VaultVersion,
   ): void {
     if (locks !== this.#locks) throw new CommandError("locked");
-    // The setting is stored unencrypted, so the longest time is enforced here as well.
-    const minutes = autoLockMinutes > 0 ? Math.min(autoLockMinutes, MAX_MINUTES) : 1;
     this.#unlocked = {
       key,
-      autoLockMilliseconds: minutes * 60_000,
+      autoLockMilliseconds: autoLockTime(autoLockMinutes),
       usedAt: this.#now(),
       version,
       current,
@@ -306,6 +342,10 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     return content;
   }
 }
+
+/** The setting is stored unencrypted, so the longest time is enforced here as well. */
+const autoLockTime = (minutes: number) =>
+  (minutes > 0 ? Math.min(minutes, ...AUTO_LOCK_CHOICES.slice(-1)) : 1) * 60_000;
 
 async function recoveryKeyFrom(text: string): Promise<Bytes> {
   const key = await readRecoveryKey(text);

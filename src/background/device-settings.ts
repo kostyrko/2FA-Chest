@@ -1,6 +1,6 @@
+import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import type { StorageArea } from "../vault/safe-storage";
 
-export const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60];
 const DEFAULT_AUTO_LOCK = 5;
 const KEY = "device";
 
@@ -29,6 +29,10 @@ export class DeviceSettings {
   async autoLockMinutes(): Promise<number> {
     const minutes = (await this.#read()).autoLockMinutes;
     return AUTO_LOCK_CHOICES.includes(minutes as number) ? (minutes as number) : DEFAULT_AUTO_LOCK;
+  }
+
+  async setAutoLockMinutes(autoLockMinutes: number): Promise<void> {
+    await this.#area.set({ [KEY]: { ...(await this.#read()), autoLockMinutes } });
   }
 
   async attempts(): Promise<Attempts> {

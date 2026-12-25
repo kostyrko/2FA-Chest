@@ -29,6 +29,10 @@ export async function accountList(onAdd: () => void): Promise<HTMLElement> {
   const list = h("ul", { className: "accounts" });
   const lock = button("", () => askBackground("lock", {}), "on-lid");
   lock.append(icon("lock"), words.lock);
+  const settings = button("", () => chrome.runtime.openOptionsPage(), "on-lid square");
+  settings.append(icon("settings"));
+  settings.title = words.settings;
+  settings.setAttribute("aria-label", words.settings);
   const add = button("", onAdd);
   add.append(icon("add"), words.add);
   const lid = h("header", { className: "lid" });
@@ -37,6 +41,7 @@ export async function accountList(onAdd: () => void): Promise<HTMLElement> {
     { className: "row" },
     h("strong", {}, text.appName),
     h("span", { className: "spacer" }),
+    settings,
     lock,
   );
   let onLid: Shown | undefined;

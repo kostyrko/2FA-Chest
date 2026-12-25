@@ -1,6 +1,7 @@
 import { CommandError } from "../shared/errors";
 import type { LockedNotice } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
+import { countDown } from "./count-down";
 import { button, field, h } from "./dom";
 import { icon } from "./icons";
 import { text } from "./text.en";
@@ -13,11 +14,9 @@ export interface VaultPage {
 
 const app = document.querySelector("#app") as HTMLElement;
 let page: VaultPage;
-let waiting: ReturnType<typeof setInterval> | undefined;
 let touchedAt = 0;
 
 export function show(...content: Node[]): void {
-  clearInterval(waiting);
   app.replaceChildren(...content);
 }
 
@@ -112,17 +111,7 @@ function showLocked(waitUntil: number | null, problem = ""): void {
   password.say(problem);
   input.focus();
 
-  if (waitUntil !== null) {
-    const count = () => {
-      const seconds = Math.ceil((waitUntil - Date.now()) / 1000);
-      unlock.disabled = seconds > 0;
-      // Shown on the button, because a changing message would be read aloud every second.
-      unlock.textContent = seconds > 0 ? words.wait(seconds) : words.unlock;
-      if (seconds <= 0) clearInterval(waiting);
-    };
-    count();
-    waiting = setInterval(count, 1000);
-  }
+  if (waitUntil !== null) countDown(unlock, waitUntil);
 }
 
 function showDamaged(): void {

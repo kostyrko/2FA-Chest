@@ -45,6 +45,7 @@ export type ErrorCode =
   | "wrong-password"
   | "wrong-recovery-key"
   | "weak-password"
+  | "password-needed"
   | "wait"
   | "damaged"
   | "not-saved"
@@ -61,6 +62,7 @@ export interface StateView {
   /** After wrong passwords: when the next attempt is allowed. Milliseconds since 1970. */
   waitUntil: number | null;
   hasRecoveryKey: boolean;
+  autoLockMinutes: number;
 }
 
 /** Everything needed to get back in without the old password, so it happens in one step. */
@@ -69,6 +71,14 @@ export interface RecoverRequest {
   newPassword: string;
   /** Replaces the key that was used. */
   newRecoveryKey: string;
+}
+
+/** Changes only what is given. The current password is always needed. */
+export interface ChangeLocksRequest {
+  password: string;
+  newPassword?: string;
+  /** `null` leaves the vault without a recovery key. */
+  newRecoveryKey?: string | null;
 }
 
 /** Commands from the extension's pages to the service worker, each with its answer. */
@@ -80,6 +90,11 @@ export interface PageCommands {
   checkRecoveryKey: { request: { recoveryKey: string }; reply: null };
   recover: { request: RecoverRequest; reply: null };
   unlock: { request: { password: string }; reply: null };
+  /** Asked for again before some actions, although the vault is open. */
+  checkPassword: { request: { password: string }; reply: null };
+  changeLocks: { request: ChangeLocksRequest; reply: null };
+  /** Answers `password-needed` if the time gets longer and no password was given. */
+  setAutoLock: { request: { minutes: number; password?: string }; reply: null };
   lock: { request: object; reply: null };
   /** The user did something, so the time until auto-lock starts again. */
   touch: { request: object; reply: null };
@@ -119,6 +134,13 @@ export interface KeeperCommands {
     };
     reply: null;
   };
+  checkPassword: { request: { password: string; header: unknown }; reply: null };
+  /** Returns the header with the new locks for saving. The vault stays open. */
+  changeLocks: {
+    request: ChangeLocksRequest & { header: unknown; vault: StoredVault };
+    reply: VaultHeader;
+  };
+  setAutoLock: { request: { minutes: number }; reply: null };
   lock: { request: object; reply: null };
   touch: { request: object; reply: null };
   view: { request: object; reply: VaultView };

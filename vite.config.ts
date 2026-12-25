@@ -22,6 +22,7 @@ export default defineConfig({
         popup: src("popup/popup.html"),
         account: src("account/account.html"),
         recovery: src("recovery/recovery.html"),
+        settings: src("settings/settings.html"),
         setup: src("setup/setup.html"),
         keeper: src("keeper/keeper.html"),
         background: src("background/index.ts"),

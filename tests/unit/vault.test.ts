@@ -579,3 +579,131 @@ describe("the recovery key", () => {
     await extension.service.unlock({ password: PASSWORD });
   });
 });
+
+describe("settings", () => {
+  const NEW = "another invented password";
+  const WRONG = "not the password";
+  let key: string;
+  let next: string;
+  beforeEach(async () => {
+    [key, next] = [await newRecoveryKey(), await newRecoveryKey()];
+    await extension.service.setup({ password: PASSWORD, recoveryKey: key });
+    await extension.add();
+  });
+  const opensWith = async (password: string) => {
+    await extension.service.lock({});
+    await extension.device.setAttempts({ wrong: 0, at: 0 });
+    return codeOf(extension.service.unlock({ password }));
+  };
+  const keyOpens = (recoveryKey: string) =>
+    codeOf(extension.service.checkRecoveryKey({ recoveryKey }));
+
+  test("a new password replaces the old one, and the recovery key and accounts stay", async () => {
+    const { service } = extension;
+    await service.changeLocks({ password: PASSWORD, newPassword: NEW });
+    // The vault stays open, and further changes can be saved.
+    await extension.add();
+    expect(await opensWith(PASSWORD)).toBe("wrong-password");
+    expect(await opensWith(NEW)).toBe("no error");
+    expect((await service.view({})).accounts).toHaveLength(2);
+    expect(await keyOpens(key)).toBe("no error");
+    const seen = JSON.stringify([extension.area.data, extension.answers]);
+    for (const secret of [key, PASSWORD, NEW]) expect(seen).not.toContain(secret);
+  });
+
+  test("a new recovery key replaces the old one, and it can be turned off", async () => {
+    const { service } = extension;
+    await service.changeLocks({ password: PASSWORD, newRecoveryKey: next });
+    expect([await keyOpens(key), await keyOpens(next)]).toEqual(["wrong-recovery-key", "no error"]);
+    await service.changeLocks({ password: PASSWORD, newRecoveryKey: null });
+    expect(await keyOpens(next)).toBe("wrong-recovery-key");
+    expect(await service.state({})).toMatchObject({ vault: "unlocked", hasRecoveryKey: false });
+    expect(await opensWith(PASSWORD)).toBe("no error");
+  });
+
+  test("each change needs the password and an open vault", async () => {
+    const { service } = extension;
+    const before = structuredClone(extension.area.data);
+    const changes = () => [
+      () => service.checkPassword({ password: WRONG }),
+      () => service.changeLocks({ password: WRONG, newPassword: NEW }),
+      () => service.setAutoLock({ minutes: 60, password: WRONG }),
+    ];
+    for (const change of changes()) expect(await codeOf(change())).toBe("wrong-password");
+    // These were three wrong passwords, so the right one has to wait as well.
+    expect(await codeOf(service.checkPassword({ password: PASSWORD }))).toBe("wait");
+    expect((await service.state({})).waitUntil).not.toBeNull();
+    await extension.device.setAttempts({ wrong: 0, at: 0 });
+
+    const weak = { password: PASSWORD, newPassword: "short" };
+    expect(await codeOf(service.changeLocks(weak))).toBe("weak-password");
+    const mistyped = { password: PASSWORD, newRecoveryKey: "mistyped" };
+    expect(await codeOf(service.changeLocks(mistyped))).toBe("invalid");
+    await service.lock({});
+    for (const change of changes()) expect(await codeOf(change())).toBe("locked");
+    expect(await codeOf(service.setAutoLock({ minutes: 1 }))).toBe("locked");
+    expect(extension.area.data).toEqual(before);
+    expect(await extension.device.autoLockMinutes()).toBe(5);
+  });
+
+  test("a browser closed or a full disk during a change leaves one working set", async () => {
+    const start = structuredClone(extension.area.data);
+    const outcomes = [];
+    for (let stopAt = 1; stopAt <= 4; stopAt++) {
+      extension.area.data = structuredClone(start);
+      let writes = 0;
+      extension.area.onWrite = (_, apply) => {
+        if (++writes < stopAt) apply();
+        else throw new Error("closed");
+      };
+      const request = { password: PASSWORD, newPassword: NEW, newRecoveryKey: next };
+      const result = await codeOf(extension.service.changeLocks(request));
+      extension.area.onWrite = (_, apply) => apply();
+      // Not saving is no reason to lock, because the old locks still count.
+      expect(await extension.service.state({})).toMatchObject({ vault: "unlocked" });
+      extension.service = extension.newService();
+      const isNew = (await opensWith(NEW)) === "no error";
+      expect(result).toBe(isNew ? "no error" : "not-saved");
+      expect(await opensWith(PASSWORD)).toBe(isNew ? "wrong-password" : "no error");
+      expect(await keyOpens(isNew ? next : key)).toBe("no error");
+      expect(await keyOpens(isNew ? key : next)).toBe("wrong-recovery-key");
+      expect(await opensWith(isNew ? NEW : PASSWORD)).toBe("no error");
+      outcomes.push(isNew);
+    }
+    expect(outcomes).toContain(true);
+    expect(outcomes).toContain(false);
+  });
+
+  test("locking during a change stops it", async () => {
+    const before = structuredClone(extension.area.data);
+    const changing = codeOf(
+      extension.service.changeLocks({ password: PASSWORD, newPassword: NEW }),
+    );
+    extension.beforeAnswer = async (command) => {
+      // A moment later, so that the change is under way.
+      if (command === "changeLocks") setTimeout(() => extension.keeper.lock(), 0);
+    };
+    expect(await changing).toBe("locked");
+    expect(extension.area.data).toEqual(before);
+  });
+
+  test("a shorter auto-lock time needs no password, a longer one does", async () => {
+    const { service } = extension;
+    await service.setAutoLock({ minutes: 1 });
+    expect(await service.state({})).toMatchObject({ autoLockMinutes: 1 });
+    expect(await codeOf(service.setAutoLock({ minutes: 15 }))).toBe("password-needed");
+    for (const minutes of [0, 7, 600]) {
+      expect(await codeOf(service.setAutoLock({ minutes, password: PASSWORD }))).toBe("invalid");
+    }
+    // It counts at once, not from the next unlock.
+    extension.wait(MINUTE);
+    expect(await service.state({})).toMatchObject({ vault: "locked" });
+
+    await service.unlock({ password: PASSWORD });
+    await service.setAutoLock({ minutes: 15, password: PASSWORD });
+    extension.wait(14 * MINUTE);
+    expect(await service.state({})).toMatchObject({ vault: "unlocked", autoLockMinutes: 15 });
+    extension.wait(MINUTE);
+    expect(await service.state({})).toMatchObject({ vault: "locked" });
+  });
+});
