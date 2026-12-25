@@ -1,4 +1,5 @@
-import type { NewAccount, Space } from "../core/account";
+import type { AccountChanges, NewAccount, Space } from "../core/account";
+import type { OtpDigits, OtpHash } from "../core/otp";
 import type { Encrypted, VaultHeader } from "../vault/encryption";
 
 /** What a page may know about an account. The secret is not among it. */
@@ -12,6 +13,8 @@ export interface AccountView {
   nextCode: string;
   /** Milliseconds since 1970 */
   codeEndsAt: number;
+  hash: OtpHash;
+  digits: OtpDigits;
   periodSeconds: number;
 }
 
@@ -20,31 +23,58 @@ export interface VaultView {
   accounts: AccountView[];
 }
 
+export interface AddRequest {
+  account: NewAccount;
+  /** Set after the user was told that this secret is already in the vault. */
+  evenIfDuplicate?: boolean;
+}
+
+export interface EditRequest {
+  id: string;
+  /** Only what the user changed, so that a change made in another tab is kept. */
+  changes: AccountChanges;
+}
+
+export type AddReply =
+  { added: string } | { duplicateOf: { issuer: string; name: string; space: string } };
+
 export type VaultState = "none" | "locked" | "unlocked" | "damaged";
 
 export type ErrorCode =
   | "locked"
   | "wrong-password"
   | "weak-password"
+  | "wait"
   | "damaged"
   | "not-saved"
   | "already-exists"
   | "no-vault"
+  | "not-found"
   | "invalid"
   | "failed";
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: ErrorCode };
 
+export interface StateView {
+  vault: VaultState;
+  /** After wrong passwords: when the next attempt is allowed. Milliseconds since 1970. */
+  waitUntil: number | null;
+}
+
 /** Commands from the extension's pages to the service worker, each with its answer. */
 export interface PageCommands {
-  state: { request: object; reply: VaultState };
+  state: { request: object; reply: StateView };
   setup: { request: { password: string }; reply: null };
   unlock: { request: { password: string }; reply: null };
   lock: { request: object; reply: null };
   /** The user did something, so the time until auto-lock starts again. */
   touch: { request: object; reply: null };
   view: { request: object; reply: VaultView };
-  addAccount: { request: { account: NewAccount }; reply: { id: string } };
+  addAccount: { request: AddRequest; reply: AddReply };
+  /** The code that an account would show after these changes. Nothing is changed. */
+  previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
+  editAccount: { request: EditRequest; reply: null };
+  deleteAccount: { request: { id: string }; reply: null };
 }
 
 export interface StoredVault {
@@ -70,7 +100,11 @@ export interface KeeperCommands {
   touch: { request: object; reply: null };
   view: { request: object; reply: VaultView };
   /** Works out a change without applying it. `seal`, `verify` and `load` then finish it. */
-  addAccount: { request: { account: NewAccount }; reply: { id: string } };
+  addAccount: { request: AddRequest; reply: AddReply };
+  /** `changed` is false if there is nothing to save. */
+  editAccount: { request: EditRequest; reply: { changed: boolean } };
+  deleteAccount: { request: { id: string }; reply: null };
+  previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
   seal: { request: { version: number }; reply: Encrypted };
   verify: { request: StoredVault; reply: null };
   load: { request: StoredVault; reply: null };

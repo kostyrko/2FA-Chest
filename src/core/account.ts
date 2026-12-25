@@ -30,6 +30,24 @@ export type NewAccount = Pick<
   "spaceId" | "type" | "issuer" | "name" | "secret" | "hash" | "digits" | "periodSeconds"
 >;
 
+export const accountLabel = ({ issuer, name }: { issuer: string; name: string }) =>
+  [issuer, name].filter(Boolean).join(", ");
+
+/** What can be changed later. The secret is not here: a new secret is a new account. */
+export type AccountChanges = Partial<
+  Pick<Account, "issuer" | "name" | "hash" | "digits" | "periodSeconds" | "pinned">
+>;
+
+/** Takes over only the known fields that were given, and checks the account as a whole. */
+export function changeAccount(account: Account, value: unknown): Account {
+  if (typeof value !== "object" || value === null) throw new InvalidInputError("Invalid changes");
+  const { pinned = account.pinned, ...others } = value as AccountChanges;
+  if (typeof pinned !== "boolean") throw new InvalidInputError("Invalid pin");
+  const { spaceId, type, secret } = account;
+  const checked = checkNewAccount({ ...account, ...others, spaceId, type, secret });
+  return { ...account, ...checked, pinned };
+}
+
 export interface Space {
   id: string;
   name: string;

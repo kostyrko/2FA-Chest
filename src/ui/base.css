@@ -1,0 +1,164 @@
+:root {
+  color-scheme: light dark;
+  --background: light-dark(#f6f8f7, #121714);
+  --surface: light-dark(#ffffff, #1b221e);
+  --text: light-dark(#17211c, #e8eeea);
+  --text-secondary: light-dark(#55625b, #a3b0a9);
+  --border: light-dark(#7c8982, #76847c);
+  --divider: light-dark(#dce2de, #2c3631);
+  --action: light-dark(#1f6b4f, #6fcba4);
+  --on-action: light-dark(#ffffff, #121714);
+  --attention: light-dark(#8a5200, #f0b25a);
+  --danger: light-dark(#b3261e, #ff8a80);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--background);
+  color: var(--text);
+  font:
+    14px / 20px system-ui,
+    sans-serif;
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+h1 {
+  font-size: 20px;
+  line-height: 26px;
+}
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  min-height: 36px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+button {
+  padding: 0 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.primary {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+}
+
+button.danger {
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+button.link {
+  padding: 0 4px;
+  border-color: transparent;
+  background: none;
+  color: var(--action);
+  font-weight: 400;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+input:not([type="checkbox"]),
+select {
+  width: 100%;
+  padding: 0 10px;
+}
+
+input[type="checkbox"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  min-height: 0;
+  margin: 1px 0 0;
+  accent-color: var(--action);
+}
+
+::placeholder {
+  color: var(--text-secondary);
+  opacity: 1;
+}
+
+:focus-visible:not(h1) {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.error {
+  min-height: 20px;
+  color: var(--danger);
+}
+
+.quiet {
+  color: var(--text-secondary);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.spacer {
+  flex: 1;
+}
+
+.locked {
+  align-items: stretch;
+}
+
+.locked .mark {
+  align-self: center;
+  width: 72px;
+  height: 72px;
+}
+
+.locked h1 {
+  margin-bottom: 12px;
+  text-align: center;
+}
+
+.code {
+  font-size: 20px;
+  line-height: 24px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.code.large {
+  font-size: 32px;
+  line-height: 40px;
+}
+
+summary {
+  padding: 4px 0;
+  color: var(--action);
+  cursor: pointer;
+}

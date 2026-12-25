@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { type AskKeeper, VaultService } from "../../src/background/vault-service";
+import { DeviceSettings } from "../../src/background/device-settings";
+import { type AskKeeper, VaultService, waitAfter } from "../../src/background/vault-service";
 import { VaultKeeper } from "../../src/keeper/vault-keeper";
 import { CommandError, errorCode } from "../../src/shared/errors";
 import { SafeStorage } from "../../src/vault/safe-storage";
@@ -10,13 +11,13 @@ const MINUTE = 60_000;
 /** The service worker and the keeper page, joined without a browser. */
 class TestExtension {
   area = new TestArea();
-  minutes = 5;
   clock = 59_000;
   elapsed = 0;
   notices = 0;
   /** Every answer that left the keeper. */
   answers: unknown[] = [];
   beforeAnswer: (command: string) => Promise<void> = async () => {};
+  device = new DeviceSettings(new TestArea());
   keeper = this.newKeeper();
   service = this.newService();
 
@@ -45,7 +46,7 @@ class TestExtension {
     return new VaultService({
       storage: new SafeStorage(this.area),
       askKeeper,
-      autoLockMinutes: async () => this.minutes,
+      device: this.device,
     });
   }
 
@@ -56,7 +57,9 @@ class TestExtension {
 
   async add() {
     const { spaces } = await this.service.view({});
-    return this.service.addAccount({ account: newAccount(spaces[0]?.id ?? "") });
+    const account = newAccount(spaces[0]?.id ?? "");
+    const reply = await this.service.addAccount({ account, evenIfDuplicate: true });
+    return "added" in reply ? reply.added : "";
   }
 }
 
@@ -77,20 +80,20 @@ afterEach(async () => {
 
 test("set up, add an account, lock and unlock", async () => {
   const { service } = extension;
-  expect(await service.state({})).toBe("none");
+  expect(await service.state({})).toMatchObject({ vault: "none" });
   expect(await codeOf(service.unlock({ password: PASSWORD }))).toBe("no-vault");
   await service.setup({ password: PASSWORD });
-  expect(await service.state({})).toBe("unlocked");
+  expect(await service.state({})).toMatchObject({ vault: "unlocked" });
   expect((await service.view({})).spaces).toMatchObject([{ name: "Personal" }]);
   await extension.add();
 
   await service.lock({});
-  expect(await service.state({})).toBe("locked");
+  expect(await service.state({})).toMatchObject({ vault: "locked" });
   expect(await codeOf(service.view({}))).toBe("locked");
   expect(await codeOf(service.touch({}))).toBe("locked");
   expect(await codeOf(service.addAccount({ account: newAccount("") }))).toBe("locked");
   expect(await codeOf(service.unlock({ password: "not the password" }))).toBe("wrong-password");
-  expect(await service.state({})).toBe("locked");
+  expect(await service.state({})).toMatchObject({ vault: "locked" });
 
   await service.unlock({ password: PASSWORD });
   const { accounts } = await service.view({});
@@ -104,7 +107,8 @@ test("set up, add an account, lock and unlock", async () => {
 
 test("no answer holds a secret, and storage holds nothing readable", async () => {
   await extension.service.setup({ password: PASSWORD });
-  const { id } = await extension.add();
+  const id = await extension.add();
+  expect(id).not.toBe("");
   await extension.service.view({});
   const account = newAccount("");
 
@@ -126,7 +130,7 @@ test("a second setup never replaces a vault", async () => {
   expect(await codeOf(service.setup({ password: "another password" }))).toBe("already-exists");
   delete area.data["record:header:1"];
   const damaged = structuredClone(area.data);
-  expect(await service.state({})).toBe("damaged");
+  expect(await service.state({})).toMatchObject({ vault: "damaged" });
   expect(await codeOf(service.setup({ password: "another password" }))).toBe("damaged");
   expect(area.data).toEqual(damaged);
   expect(before).not.toEqual(damaged);
@@ -139,7 +143,7 @@ test("a setup that could not be saved leaves nothing unlocked", async () => {
   expect(await codeOf(extension.service.setup({ password: PASSWORD }))).toBe("not-saved");
   extension.area.onWrite = (_, apply) => apply();
   expect(await extension.keeper.status()).toEqual({ version: null });
-  expect(await extension.service.state({})).toBe("none");
+  expect(await extension.service.state({})).toMatchObject({ vault: "none" });
 });
 
 test("short passwords and unusable accounts are refused", async () => {
@@ -177,6 +181,21 @@ test("a change that could not be saved is not shown", async () => {
   expect((await service.view({})).accounts).toHaveLength(1);
 });
 
+test("the same secret is added twice only if the user insists, and the newest comes first", async () => {
+  const { service } = extension;
+  await service.setup({ password: PASSWORD });
+  await extension.add();
+  const spaceId = (await service.view({})).spaces[0]?.id ?? "";
+  const account = { ...newAccount(spaceId), issuer: "Second" };
+  expect(await service.addAccount({ account })).toEqual({
+    duplicateOf: { issuer: "Zebra Bank", name: "tester-one", space: "Personal" },
+  });
+  expect((await service.view({})).accounts).toHaveLength(1);
+  await service.addAccount({ account, evenIfDuplicate: true });
+  const issuers = (await service.view({})).accounts.map(({ issuer }) => issuer);
+  expect(issuers).toEqual(["Second", "Zebra Bank"]);
+});
+
 test("changes from two pages at once are all kept", async () => {
   await extension.service.setup({ password: PASSWORD });
   await Promise.all([extension.add(), extension.add(), extension.add()]);
@@ -202,7 +221,7 @@ describe("locking", () => {
     const unlocking = codeOf(extension.keeper.unlock(await unlockRequest()));
     await extension.keeper.lock();
     expect(await unlocking).toBe("locked");
-    expect(await service.state({})).toBe("locked");
+    expect(await service.state({})).toMatchObject({ vault: "locked" });
   });
 
   async function unlockRequest() {
@@ -247,7 +266,7 @@ describe("locking", () => {
     extension.wait(4 * MINUTE);
     await service.touch({});
     extension.wait(4 * MINUTE);
-    expect(await service.state({})).toBe("unlocked");
+    expect(await service.state({})).toMatchObject({ vault: "unlocked" });
   });
 
   test("the key goes when the time is up, even if nobody asks", async () => {
@@ -285,18 +304,162 @@ describe("locking", () => {
   });
 
   test("a changed setting cannot keep the vault open for more than an hour", async () => {
-    extension.minutes = 100_000;
-    await extension.service.setup({ password: PASSWORD });
+    await extension.keeper.create({ password: PASSWORD, autoLockMinutes: 100_000 });
     extension.wait(60 * MINUTE);
-    expect(await extension.service.state({})).toBe("locked");
+    expect(await extension.keeper.status()).toEqual({ version: null });
   });
 
   test("a keeper page that Chrome closed counts as locked", async () => {
     await extension.service.setup({ password: PASSWORD });
     await extension.add();
     extension.keeper = extension.newKeeper();
-    expect(await extension.service.state({})).toBe("locked");
+    expect(await extension.service.state({})).toMatchObject({ vault: "locked" });
     await extension.service.unlock({ password: PASSWORD });
     expect((await extension.service.view({})).accounts).toHaveLength(1);
+  });
+});
+
+describe("wrong passwords", () => {
+  const wrong = () => codeOf(extension.service.unlock({ password: "not the password" }));
+
+  test("make each further attempt wait longer, up to five minutes", () => {
+    const seconds = [0, 1, 2, 3, 4, 5, 8, 9, 10, 5000].map((count) => waitAfter(count) / 1000);
+    expect(seconds).toEqual([0, 0, 0, 5, 10, 20, 160, 300, 300, 300]);
+  });
+
+  test("the wait survives a restart, blocks the right password, and ends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"], now: 1_000_000 });
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    await service.lock({});
+    for (let attempt = 0; attempt < 3; attempt++) expect(await wrong()).toBe("wrong-password");
+
+    extension.service = extension.newService();
+    expect(await extension.service.state({})).toEqual({ vault: "locked", waitUntil: 1_005_000 });
+    expect(await codeOf(extension.service.unlock({ password: PASSWORD }))).toBe("wait");
+
+    // Setting the clock back must not lock the user out for longer than the wait.
+    vi.setSystemTime(1000);
+    expect(await extension.service.state({})).toEqual({ vault: "locked", waitUntil: 6000 });
+
+    vi.setSystemTime(1_005_000);
+    await extension.service.unlock({ password: PASSWORD });
+    await extension.service.lock({});
+    expect(await extension.service.state({})).toEqual({ vault: "locked", waitUntil: null });
+  });
+
+  test("closing the browser during an attempt still counts it", async () => {
+    await extension.service.setup({ password: PASSWORD });
+    await extension.service.lock({});
+    const { wrong: before } = await extension.device.attempts();
+    extension.beforeAnswer = (command) =>
+      command === "unlock" ? new Promise(() => {}) : Promise.resolve();
+    void extension.service.unlock({ password: PASSWORD });
+    await vi.waitFor(async () =>
+      expect((await extension.device.attempts()).wrong).toBe(before + 1),
+    );
+  });
+});
+
+test("unexpected device settings fall back to the default", async () => {
+  const area = new TestArea();
+  const device = new DeviceSettings(area);
+  for (const each of [undefined, null, "x", { autoLockMinutes: 0 }, { autoLockMinutes: 9999 }]) {
+    area.data = { device: each };
+    expect(await device.autoLockMinutes()).toBe(5);
+    expect(await device.attempts()).toEqual({ wrong: 0, at: 0 });
+  }
+  area.data = { device: { autoLockMinutes: 30, attempts: { wrong: -4, at: "x" } } };
+  expect(await device.autoLockMinutes()).toBe(30);
+  expect(await device.attempts()).toEqual({ wrong: 0, at: 0 });
+});
+
+describe("editing and deleting", () => {
+  const list = async () => (await extension.service.view({})).accounts;
+  let id: string;
+  beforeEach(async () => {
+    await extension.service.setup({ password: PASSWORD });
+    id = await extension.add();
+  });
+
+  test("changes only what was given, and survives locking", async () => {
+    await extension.add();
+    const { service } = extension;
+    await service.editAccount({ id, changes: { name: "renamed", pinned: true } });
+    await service.editAccount({ id, changes: { issuer: "Other Bank" } });
+    await service.lock({});
+    await service.unlock({ password: PASSWORD });
+    expect(await list()).toMatchObject([
+      { id, issuer: "Other Bank", name: "renamed", pinned: true, code: "94287082" },
+      { issuer: "Zebra Bank", name: "tester-one", pinned: false },
+    ]);
+  });
+
+  test("a preview shows the code of new settings and changes nothing", async () => {
+    const changes = { digits: 6 } as const;
+    const preview = await extension.service.previewCode({ id, changes });
+    expect(preview).toEqual({ code: "287082", codeEndsAt: 60_000 });
+    expect((await list())[0]?.code).toBe("94287082");
+    await extension.service.editAccount({ id, changes });
+    expect((await list())[0]?.code).toBe("287082");
+  });
+
+  test("saving without a change uses up no undo copy", async () => {
+    const before = structuredClone(extension.area.data);
+    await extension.service.editAccount({ id, changes: { name: "tester-one" } });
+    expect(extension.area.data).toEqual(before);
+  });
+
+  test("the secret, the id and unknown fields cannot be changed", async () => {
+    const sneaky = { id: "x", secret: "AAAA", spaceId: "x", extra: 1, name: "n" };
+    await extension.service.editAccount({ id, changes: sneaky });
+    expect(await list()).toMatchObject([{ id, name: "n", code: "94287082" }]);
+    expect(JSON.stringify(await list())).not.toContain("extra");
+  });
+
+  test("unusable changes are refused", async () => {
+    const bad = [
+      { issuer: "", name: "" },
+      { periodSeconds: 0 },
+      { digits: 9 },
+      { hash: "MD5" },
+      { pinned: "yes" },
+      null,
+    ];
+    for (const changes of bad) {
+      const request = { id, changes: changes as object };
+      expect(await codeOf(extension.service.editAccount(request))).toBe("invalid");
+      expect(await codeOf(extension.service.previewCode(request))).toBe("invalid");
+    }
+    expect(await list()).toMatchObject([{ name: "tester-one", code: "94287082" }]);
+  });
+
+  test("deleting removes one account, and a deleted one is reported", async () => {
+    const other = await extension.add();
+    const { service } = extension;
+    await service.deleteAccount({ id });
+    expect((await list()).map((account) => account.id)).toEqual([other]);
+    expect(await codeOf(service.deleteAccount({ id }))).toBe("not-found");
+    expect(await codeOf(service.editAccount({ id, changes: { name: "n" } }))).toBe("not-found");
+    expect(await codeOf(service.previewCode({ id, changes: {} }))).toBe("not-found");
+    // The version from before is still there, encrypted, for the undo list.
+    expect(await new SafeStorage(extension.area).undoVersions()).toHaveLength(3);
+  });
+
+  test("a deletion that could not be saved deletes nothing", async () => {
+    extension.area.onWrite = () => {
+      throw new Error("full");
+    };
+    expect(await codeOf(extension.service.deleteAccount({ id }))).toBe("not-saved");
+    extension.area.onWrite = (_, apply) => apply();
+    expect(await list()).toHaveLength(1);
+  });
+
+  test("nothing works while locked", async () => {
+    const { service } = extension;
+    await service.lock({});
+    expect(await codeOf(service.editAccount({ id, changes: {} }))).toBe("locked");
+    expect(await codeOf(service.deleteAccount({ id }))).toBe("locked");
+    expect(await codeOf(service.previewCode({ id, changes: {} }))).toBe("locked");
   });
 });

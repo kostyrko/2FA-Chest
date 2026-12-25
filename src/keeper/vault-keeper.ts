@@ -1,8 +1,16 @@
-import { type Account, checkNewAccount, InvalidInputError, type VaultData } from "../core/account";
+import {
+  type Account,
+  accountLabel,
+  changeAccount,
+  checkNewAccount,
+  InvalidInputError,
+  type VaultData,
+} from "../core/account";
 import { fromBase64 } from "../core/bytes";
 import { nextCodeAt, totp } from "../core/otp";
 import { CommandError } from "../shared/errors";
 import type { AccountView, Handlers, KeeperCommands, StoredVault } from "../shared/messages";
+import { MIN_PASSWORD_LENGTH } from "../shared/password-rules";
 import {
   type Argon2id,
   createVaultKey,
@@ -14,13 +22,15 @@ import {
 import { UNDOABLE } from "../vault/safe-storage";
 
 const MAX_MINUTES = 60;
-const MIN_PASSWORD_LENGTH = 12;
 
 /** What is encrypted as one version of the vault. The change is shown in the undo list. */
 interface VaultVersion {
   format: 1;
   savedAt: string;
-  change: { action: "create" | "add-account"; subject: string };
+  change: {
+    action: "create" | "add-account" | "edit-account" | "delete-account";
+    subject: string;
+  };
   data: VaultData;
 }
 
@@ -95,7 +105,9 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   view = async () => {
     const { data } = this.#required().current;
     const now = this.#options.clock();
-    const accounts = await Promise.all(data.accounts.map((account) => viewOf(account, now)));
+    const accounts = await Promise.all(
+      inOrder(data.accounts).map((account) => viewOf(account, now)),
+    );
     // Calculating takes a moment, and the vault may have been locked meanwhile.
     this.#required();
     return { spaces: data.spaces, accounts };
@@ -108,6 +120,11 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     if (!data.spaces.some((space) => space.id === account.spaceId)) {
       throw new InvalidInputError("Unknown space");
     }
+    const same = data.accounts.find(({ secret }) => secret === account.secret);
+    if (same && request.evenIfDuplicate !== true) {
+      const space = data.spaces.find(({ id }) => id === same.spaceId)?.name ?? "";
+      return { duplicateOf: { issuer: same.issuer, name: same.name, space } };
+    }
     const id = crypto.randomUUID();
     const added: Account = {
       ...account,
@@ -117,12 +134,42 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       order: Math.max(0, ...data.accounts.map(({ order }) => order)) + 1,
       createdAt: new Date(this.#options.clock()).toISOString(),
     };
-    const subject = [account.issuer, account.name].filter(Boolean).join(", ");
-    unlocked.pending = this.#version("add-account", subject, {
+    unlocked.pending = this.#version("add-account", accountLabel(account), {
       ...data,
       accounts: [...data.accounts, added],
     });
-    return { id };
+    return { added: id };
+  };
+
+  editAccount: Handlers<KeeperCommands>["editAccount"] = async ({ id, changes }) => {
+    const unlocked = this.#use();
+    const { data } = unlocked.current;
+    const before = find(data, id);
+    const after = changeAccount(before, changes);
+    if (JSON.stringify(after) === JSON.stringify(before)) return { changed: false };
+    unlocked.pending = this.#version("edit-account", accountLabel(after), {
+      ...data,
+      accounts: data.accounts.map((account) => (account === before ? after : account)),
+    });
+    return { changed: true };
+  };
+
+  deleteAccount: Handlers<KeeperCommands>["deleteAccount"] = async ({ id }) => {
+    const unlocked = this.#use();
+    const { data } = unlocked.current;
+    const deleted = find(data, id);
+    unlocked.pending = this.#version("delete-account", accountLabel(deleted), {
+      ...data,
+      accounts: data.accounts.filter((account) => account !== deleted),
+    });
+    return null;
+  };
+
+  previewCode: Handlers<KeeperCommands>["previewCode"] = async ({ id, changes }) => {
+    const account = changeAccount(find(this.#required().current.data, id), changes);
+    const { code, codeEndsAt } = await viewOf(account, this.#options.clock());
+    this.#required();
+    return { code, codeEndsAt };
   };
 
   seal: Handlers<KeeperCommands>["seal"] = async ({ version }) => {
@@ -231,10 +278,33 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   }
 }
 
+function find(data: VaultData, id: string): Account {
+  const account = data.accounts.find((each) => each.id === id);
+  // It may have been deleted in another tab.
+  if (!account) throw new CommandError("not-found");
+  return account;
+}
+
+/** Pinned accounts first, and then the newest. */
+const inOrder = (accounts: Account[]) =>
+  accounts.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.order - a.order);
+
 async function viewOf(account: Account, now: number): Promise<AccountView> {
   const { id, spaceId, issuer, name, pinned, hash, digits, periodSeconds } = account;
   const settings = { secret: fromBase64(account.secret), hash, digits, periodSeconds };
   const codeEndsAt = nextCodeAt(periodSeconds, now);
   const [code, nextCode] = await Promise.all([totp(settings, now), totp(settings, codeEndsAt)]);
-  return { id, spaceId, issuer, name, pinned, code, nextCode, codeEndsAt, periodSeconds };
+  return {
+    id,
+    spaceId,
+    issuer,
+    name,
+    pinned,
+    code,
+    nextCode,
+    codeEndsAt,
+    hash,
+    digits,
+    periodSeconds,
+  };
 }

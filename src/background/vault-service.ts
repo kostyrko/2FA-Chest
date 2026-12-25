@@ -9,8 +9,19 @@ import type {
 } from "../shared/messages";
 import { DamagedDataError, type Encrypted } from "../vault/encryption";
 import { type Change, type SafeStorage, UNDOABLE } from "../vault/safe-storage";
+import type { DeviceSettings } from "./device-settings";
 
 const HEADER = "header";
+
+const FREE_ATTEMPTS = 3;
+const FIRST_WAIT = 5_000;
+const LONGEST_WAIT = 300_000;
+
+/** After three wrong passwords: 5 seconds, then twice as long each time, up to 5 minutes. */
+export function waitAfter(wrongAttempts: number): number {
+  if (wrongAttempts < FREE_ATTEMPTS) return 0;
+  return Math.min(FIRST_WAIT * 2 ** (wrongAttempts - FREE_ATTEMPTS), LONGEST_WAIT);
+}
 
 export type AskKeeper = <Name extends keyof KeeperCommands>(
   command: Name,
@@ -20,7 +31,7 @@ export type AskKeeper = <Name extends keyof KeeperCommands>(
 export interface ServiceOptions {
   storage: SafeStorage;
   askKeeper: AskKeeper;
-  autoLockMinutes: () => Promise<number>;
+  device: DeviceSettings;
 }
 
 /**
@@ -37,22 +48,23 @@ export class VaultService implements Handlers<PageCommands> {
 
   state: Handlers<PageCommands>["state"] = async () => {
     try {
-      if (!(await this.#stored())) return "none";
+      if (!(await this.#stored())) return { vault: "none", waitUntil: null };
     } catch (error) {
-      if (error instanceof DamagedDataError) return "damaged";
+      if (error instanceof DamagedDataError) return { vault: "damaged", waitUntil: null };
       throw error;
     }
     const { version } = await this.#options.askKeeper("status", {});
-    return version === null ? "locked" : "unlocked";
+    if (version !== null) return { vault: "unlocked", waitUntil: null };
+    return { vault: "locked", waitUntil: await this.#waitUntil() };
   };
 
   setup: Handlers<PageCommands>["setup"] = ({ password }) =>
     this.#inTurn(async () => {
       if (await this.#stored()) throw new CommandError("already-exists");
-      const { askKeeper, autoLockMinutes } = this.#options;
+      const { askKeeper, device } = this.#options;
       const header = await askKeeper("create", {
         password,
-        autoLockMinutes: await autoLockMinutes(),
+        autoLockMinutes: await device.autoLockMinutes(),
       });
       const headerChange: Change = {
         name: HEADER,
@@ -76,8 +88,21 @@ export class VaultService implements Handlers<PageCommands> {
     this.#inTurn(async () => {
       const stored = await this.#stored();
       if (!stored) throw new CommandError("no-vault");
-      const autoLockMinutes = await this.#options.autoLockMinutes();
-      return this.#options.askKeeper("unlock", { password, ...stored, autoLockMinutes });
+      if ((await this.#waitUntil()) !== null) throw new CommandError("wait");
+      const { askKeeper, device } = this.#options;
+      const before = await device.attempts();
+      const autoLockMinutes = await device.autoLockMinutes();
+      // Counted before trying, so that closing the browser in time does not avoid the wait.
+      await device.setAttempts({ wrong: before.wrong + 1, at: Date.now() });
+      try {
+        await askKeeper("unlock", { password, ...stored, autoLockMinutes });
+      } catch (error) {
+        const isWrong = error instanceof CommandError && error.code === "wrong-password";
+        if (!isWrong) await device.setAttempts(before);
+        throw error;
+      }
+      await device.setAttempts({ wrong: 0, at: 0 });
+      return null;
     });
 
   /** Does not wait for its turn: locking must work while something else is under way. */
@@ -94,10 +119,41 @@ export class VaultService implements Handlers<PageCommands> {
   addAccount: Handlers<PageCommands>["addAccount"] = (request) =>
     this.#inTurn(async () => {
       await this.#syncKeeper();
-      const added = await this.#options.askKeeper("addAccount", request);
-      await this.#save([]);
-      return added;
+      const reply = await this.#options.askKeeper("addAccount", request);
+      if ("added" in reply) await this.#save([]);
+      return reply;
     });
+
+  previewCode: Handlers<PageCommands>["previewCode"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      return this.#options.askKeeper("previewCode", request);
+    });
+
+  editAccount: Handlers<PageCommands>["editAccount"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { changed } = await this.#options.askKeeper("editAccount", request);
+      if (changed) await this.#save([]);
+      return null;
+    });
+
+  deleteAccount: Handlers<PageCommands>["deleteAccount"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      await this.#options.askKeeper("deleteAccount", request);
+      await this.#save([]);
+      return null;
+    });
+
+  async #waitUntil(): Promise<number | null> {
+    const { wrong, at } = await this.#options.device.attempts();
+    const wait = waitAfter(wrong);
+    const now = Date.now();
+    // If the clock was set back, the wait must not become longer than it was meant to be.
+    const until = Math.min(at, now) + wait;
+    return until > now ? until : null;
+  }
 
   async #stored(): Promise<{ header: unknown; vault: StoredVault } | undefined> {
     const { storage } = this.#options;
