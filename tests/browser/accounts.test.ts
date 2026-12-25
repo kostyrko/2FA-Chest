@@ -282,7 +282,6 @@ async function readQr(page: Page): Promise<string> {
 }
 
 test("show the secret after the password, and hide it again", async ({ context, extensionId }) => {
-  test.setTimeout(45_000);
   const page = await openPopup(context, extensionId);
   await addByLink(page, link("GitHub:mikolaj"));
   const editor = await openEditor(context, page, "GitHub, mikolaj");
