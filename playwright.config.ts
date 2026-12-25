@@ -4,9 +4,12 @@ export default defineConfig({
   testDir: "tests/browser",
   // Every test has its own browser profile, so they do not disturb each other.
   fullyParallel: true,
-  workers: 3,
+  // More at once than there are processors only makes each of them slower.
+  workers: process.env.CI ? 2 : 3,
   forbidOnly: Boolean(process.env.CI),
-  timeout: 15_000,
+  // Each password step takes about a second by design, and several on a busy machine.
+  timeout: 60_000,
+  expect: { timeout: 15_000 },
   reporter: process.env.CI ? "github" : "list",
   use: { trace: "off" },
 });

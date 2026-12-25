@@ -77,7 +77,6 @@ test("add by hand, with problems explained and nothing lost on the way back", as
   context,
   extensionId,
 }) => {
-  test.setTimeout(30_000);
   const page = await openPopup(context, extensionId);
   await page.getByRole("button", { name: "Add account" }).click();
   await page.getByRole("button", { name: "Enter by hand" }).click();
