@@ -1,7 +1,7 @@
 import type { PageCommands } from "../shared/messages";
 import { answer, askKeeper } from "../shared/messaging";
 import { SafeStorage } from "../vault/safe-storage";
-import { autoLockMinutes } from "./device-settings";
+import { DeviceSettings } from "./device-settings";
 import { ensureKeeper } from "./keeper-page";
 import { VaultService } from "./vault-service";
 
@@ -16,7 +16,7 @@ storage.tidy().catch(() => {});
 
 const service = new VaultService({
   storage,
-  autoLockMinutes,
+  device: new DeviceSettings(chrome.storage.local),
   askKeeper: async (command, request) => {
     await ensureKeeper();
     return askKeeper(command, request);
@@ -26,7 +26,12 @@ answer<PageCommands>("background", service);
 
 // The keeper page is opened early so that unlocking does not have to wait for it.
 chrome.runtime.onStartup.addListener(() => void ensureKeeper());
-chrome.runtime.onInstalled.addListener(() => void ensureKeeper());
+chrome.runtime.onInstalled.addListener(({ reason }) => {
+  void ensureKeeper();
+  if (reason === chrome.runtime.OnInstalledReason.INSTALL) {
+    void chrome.tabs.create({ url: chrome.runtime.getURL("setup/setup.html") });
+  }
+});
 
 chrome.commands.onCommand.addListener((command) => {
   if (command === "lock") void service.lock({});

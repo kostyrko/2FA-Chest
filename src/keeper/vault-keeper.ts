@@ -3,6 +3,7 @@ import { fromBase64 } from "../core/bytes";
 import { nextCodeAt, totp } from "../core/otp";
 import { CommandError } from "../shared/errors";
 import type { AccountView, Handlers, KeeperCommands, StoredVault } from "../shared/messages";
+import { MIN_PASSWORD_LENGTH } from "../shared/password-rules";
 import {
   type Argon2id,
   createVaultKey,
@@ -14,7 +15,6 @@ import {
 import { UNDOABLE } from "../vault/safe-storage";
 
 const MAX_MINUTES = 60;
-const MIN_PASSWORD_LENGTH = 12;
 
 /** What is encrypted as one version of the vault. The change is shown in the undo list. */
 interface VaultVersion {

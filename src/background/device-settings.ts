@@ -1,9 +1,49 @@
+import type { StorageArea } from "../vault/safe-storage";
+
 export const AUTO_LOCK_CHOICES = [1, 5, 15, 30, 60];
 const DEFAULT_AUTO_LOCK = 5;
+const KEY = "device";
 
-/** This setting is stored unencrypted, so anything unexpected in it falls back to the default. */
-export async function autoLockMinutes(): Promise<number> {
-  const { device } = await chrome.storage.local.get("device");
-  const minutes = (device as { autoLockMinutes?: unknown } | undefined)?.autoLockMinutes;
-  return AUTO_LOCK_CHOICES.includes(minutes as number) ? (minutes as number) : DEFAULT_AUTO_LOCK;
+export interface Attempts {
+  wrong: number;
+  /** When the last one was made. Milliseconds since 1970. */
+  at: number;
+}
+
+interface Stored {
+  autoLockMinutes?: unknown;
+  attempts?: Partial<Attempts>;
+}
+
+/**
+ * Settings that are needed while the vault is locked, so they are stored unencrypted.
+ * They name no account or site. Anything unexpected in them falls back to the default.
+ */
+export class DeviceSettings {
+  readonly #area: StorageArea;
+
+  constructor(area: StorageArea) {
+    this.#area = area;
+  }
+
+  async autoLockMinutes(): Promise<number> {
+    const minutes = (await this.#read()).autoLockMinutes;
+    return AUTO_LOCK_CHOICES.includes(minutes as number) ? (minutes as number) : DEFAULT_AUTO_LOCK;
+  }
+
+  async attempts(): Promise<Attempts> {
+    const { wrong, at } = (await this.#read()).attempts ?? {};
+    const whole = (value: unknown) =>
+      Number.isSafeInteger(value) ? Math.max(0, Number(value)) : 0;
+    return { wrong: whole(wrong), at: whole(at) };
+  }
+
+  async setAttempts(attempts: Attempts): Promise<void> {
+    await this.#area.set({ [KEY]: { ...(await this.#read()), attempts } });
+  }
+
+  async #read(): Promise<Stored> {
+    const stored = (await this.#area.get([KEY]))[KEY];
+    return typeof stored === "object" && stored !== null ? stored : {};
+  }
 }

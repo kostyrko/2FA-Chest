@@ -26,6 +26,7 @@ export type ErrorCode =
   | "locked"
   | "wrong-password"
   | "weak-password"
+  | "wait"
   | "damaged"
   | "not-saved"
   | "already-exists"
@@ -35,9 +36,15 @@ export type ErrorCode =
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: ErrorCode };
 
+export interface StateView {
+  vault: VaultState;
+  /** After wrong passwords: when the next attempt is allowed. Milliseconds since 1970. */
+  waitUntil: number | null;
+}
+
 /** Commands from the extension's pages to the service worker, each with its answer. */
 export interface PageCommands {
-  state: { request: object; reply: VaultState };
+  state: { request: object; reply: StateView };
   setup: { request: { password: string }; reply: null };
   unlock: { request: { password: string }; reply: null };
   lock: { request: object; reply: null };
