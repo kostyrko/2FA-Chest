@@ -1,15 +1,24 @@
 :root {
   color-scheme: light dark;
-  --background: light-dark(#f6f8f7, #121714);
-  --surface: light-dark(#ffffff, #1b221e);
-  --text: light-dark(#17211c, #e8eeea);
-  --text-secondary: light-dark(#55625b, #a3b0a9);
+  --background: light-dark(#ffffff, #101513);
+  --surface: light-dark(#ffffff, #1a211e);
+  --quiet: light-dark(#e4e9e6, #28312d);
+  --hover: light-dark(#f0f4f2, #1c2421);
+  --text: light-dark(#14201a, #edf3f0);
+  --text-secondary: light-dark(#52605a, #a6b3ac);
   --border: light-dark(#7c8982, #76847c);
-  --divider: light-dark(#dce2de, #2c3631);
-  --action: light-dark(#1f6b4f, #6fcba4);
-  --on-action: light-dark(#ffffff, #121714);
-  --attention: light-dark(#8a5200, #f0b25a);
+  --divider: light-dark(#e4e9e6, #28312d);
+  --action: light-dark(#14684a, #74d3ab);
+  --attention: light-dark(#8a5200, #f5b95f);
   --danger: light-dark(#b3261e, #ff8a80);
+  /* The lid and its latch look the same in light and dark. */
+  --lid: #0f5b41;
+  --on-lid: #ffffff;
+  --on-lid-quiet: rgb(255 255 255 / 86%);
+  --lid-button: rgb(255 255 255 / 14%);
+  --lid-attention: #ffd68a;
+  --latch: #f5b33c;
+  --on-latch: #1b1503;
 }
 
 * {
@@ -31,66 +40,72 @@ p {
   margin: 0;
 }
 
-h1 {
-  font-size: 20px;
-  line-height: 26px;
-}
-
 button,
 input,
 select {
   font: inherit;
   color: inherit;
-  min-height: 36px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
 }
 
 button {
+  min-height: 36px;
   padding: 0 14px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--quiet);
   font-weight: 600;
   cursor: pointer;
 }
 
-button.primary {
-  border-color: var(--action);
-  background: var(--action);
-  color: var(--on-action);
+button.link {
+  padding: 0;
+  background: none;
+  color: var(--action);
 }
 
 button.danger {
-  border-color: var(--danger);
+  border: 1px solid var(--danger);
+  background: none;
   color: var(--danger);
 }
 
-button.link {
-  padding: 0 4px;
-  border-color: transparent;
-  background: none;
-  color: var(--action);
-  font-weight: 400;
-  text-decoration: underline;
-  text-underline-offset: 3px;
+/* The latch: the one main action on a screen. */
+button.primary {
+  min-height: 52px;
+  padding: 0 28px;
+  border-radius: 26px;
+  background: var(--latch);
+  color: var(--on-latch);
+  font-size: 16px;
+  font-weight: 700;
 }
 
+/* Never see-through, because the edge of the lid would show. */
 button:disabled {
-  opacity: 0.6;
+  background: var(--quiet);
+  color: var(--text-secondary);
   cursor: default;
 }
 
 input:not([type="checkbox"]),
 select {
   width: 100%;
-  padding: 0 10px;
+  height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+input[aria-invalid="true"] {
+  border-color: var(--danger);
 }
 
 input[type="checkbox"] {
   flex: none;
-  width: 18px;
-  height: 18px;
-  min-height: 0;
-  margin: 1px 0 0;
+  width: 20px;
+  height: 20px;
+  margin: 0;
   accent-color: var(--action);
 }
 
@@ -104,19 +119,92 @@ input[type="checkbox"] {
   outline-offset: 2px;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
+h1:focus {
+  outline: none;
 }
 
-.error {
-  min-height: 20px;
-  color: var(--danger);
+.lid {
+  position: relative;
+  /* In front of what follows, so that the whole latch can be clicked. */
+  z-index: 1;
+  border-radius: 0 0 28px 28px;
+  background: var(--lid);
+  color: var(--on-lid);
+}
+
+.lid :focus-visible:not(h1) {
+  outline-color: var(--on-lid);
 }
 
 .quiet {
   color: var(--text-secondary);
+}
+
+.lid .quiet {
+  color: var(--on-lid-quiet);
+}
+
+/* Half on the lid and half below it, with a gap in the colour of the page around it. */
+.latch {
+  position: absolute;
+  right: 0;
+  bottom: -26px;
+  left: 0;
+  display: flex;
+  justify-content: center;
+}
+
+.latch button {
+  min-width: 168px;
+  box-shadow: 0 0 0 7px var(--background);
+}
+
+.lid .latch :focus-visible {
+  outline-offset: -5px;
+  outline-color: var(--on-latch);
+}
+
+button.on-lid {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--lid-button);
+}
+
+.icon {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--text-secondary);
+}
+
+.field input,
+.field select {
+  color: var(--text);
+}
+
+.error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.error:empty {
+  display: none;
 }
 
 .row {
@@ -129,36 +217,113 @@ input[type="checkbox"] {
   flex: 1;
 }
 
-.locked {
-  align-items: stretch;
-}
-
-.locked .mark {
-  align-self: center;
-  width: 72px;
-  height: 72px;
-}
-
-.locked h1 {
-  margin-bottom: 12px;
-  text-align: center;
-}
-
 .code {
-  font-size: 20px;
-  line-height: 24px;
+  font-size: 24px;
+  line-height: 28px;
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 
 .code.large {
-  font-size: 32px;
-  line-height: 40px;
+  min-height: 56px;
+  font-size: 48px;
+  line-height: 56px;
+  letter-spacing: -0.01em;
+}
+
+.code.large.long {
+  font-size: 38px;
 }
 
 summary {
-  padding: 4px 0;
+  padding: 6px 0;
   color: var(--action);
+  font-weight: 600;
   cursor: pointer;
+}
+
+/* Heard, but not seen. */
+.only-heard {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 560px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.locked {
+  display: flex;
+  flex-direction: column;
+  width: 380px;
+  min-height: 420px;
+  margin: 0 auto;
+}
+
+.locked .lid {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 32px 28px 52px;
+}
+
+.locked .icon {
+  align-self: center;
+  width: 44px;
+  height: 44px;
+}
+
+.locked h1 {
+  font-size: 24px;
+  line-height: 30px;
+  text-align: center;
+}
+
+.locked .field {
+  color: var(--on-lid);
+}
+
+.locked .field .row {
+  position: relative;
+}
+
+.locked .field input {
+  height: 44px;
+  padding-right: 72px;
+  border: 0;
+  background: #ffffff;
+  color: #14201a;
+}
+
+.locked .field button {
+  position: absolute;
+  right: 4px;
+  background: none;
+  color: #14684a;
+}
+
+.locked .field button:focus-visible {
+  outline-offset: -2px;
+  outline-color: #14684a;
+}
+
+.locked .error {
+  margin-top: 46px;
+  padding: 0 28px;
+  text-align: center;
+}
+
+.locked > .link {
+  align-self: center;
+  margin: auto 0 12px;
+  font-weight: 400;
 }

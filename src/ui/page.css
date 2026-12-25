@@ -1,31 +1,67 @@
+/* Pages in a tab. */
 body {
   font-size: 16px;
   line-height: 24px;
 }
 
-main {
+.column {
+  width: 100%;
+  max-width: 608px;
+  margin: 0 auto;
+  padding: 0 24px;
+}
+
+main .row {
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+header.lid {
+  padding: 28px 0 32px;
+}
+
+header.lid .row {
+  margin-bottom: 12px;
+  color: var(--on-lid-quiet);
+}
+
+header.lid strong {
+  color: var(--on-lid);
+}
+
+header.lid h1 {
+  font-size: 32px;
+  line-height: 38px;
+  letter-spacing: -0.02em;
+}
+
+main.column {
   display: flex;
   flex-direction: column;
-  gap: 24px;
-  max-width: 560px;
-  margin: 0 auto;
-  padding: 48px 24px;
+  gap: 20px;
+  padding-block: 32px 40px;
 }
 
-h1 {
-  font-size: 24px;
-  line-height: 32px;
+button {
+  min-height: 44px;
+  padding: 0 18px;
 }
 
-button,
-input {
+button.link {
+  align-self: flex-start;
   min-height: 40px;
 }
 
 form {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 20px;
+}
+
+.tray {
+  padding: 20px 22px;
+  border-radius: 18px;
+  background: var(--quiet);
 }
 
 label.check {
@@ -35,9 +71,5 @@ label.check {
 }
 
 label.check input {
-  margin-top: 3px;
-}
-
-.row {
-  flex-wrap: wrap;
+  margin-top: 2px;
 }

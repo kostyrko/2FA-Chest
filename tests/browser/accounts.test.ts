@@ -134,7 +134,7 @@ test("locking clears codes and a half-filled form at once", async ({ context, ex
   await other.getByRole("button", { name: "Add account" }).click();
   await other.getByRole("button", { name: "Enter by hand" }).click();
   await other.getByLabel("Secret").fill(SECRET);
-  await page.getByRole("button", { name: "Lock now" }).click();
+  await page.getByRole("button", { name: "Lock" }).click();
   for (const each of [page, other]) {
     await expect(each.getByRole("heading", { name: "2FA Chest is locked" })).toBeVisible();
     await expect(each.locator(".code")).toHaveCount(0);
@@ -178,12 +178,20 @@ test("edit an account, check the new code first, and lock with the form open", a
   await editor.getByLabel("Account name").fill("not saved");
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${extensionId}/popup/popup.html`);
+  // The pinned account is on the lid, with copying as the main action, and not in the list too.
+  await expect(popup.locator(".pinned")).toContainText("GitHubwork");
+  await expect(popup.locator(".pinned .code")).toHaveText(/^\d{4} \d{4}$/);
+  await expect(popup.locator(".accounts li")).toHaveCount(0);
+  await popup.getByRole("button", { name: "Copy code for GitHub, work" }).click();
+  await expect(popup.getByRole("status")).toHaveText("Copied");
+  // A search looks through all accounts alike.
+  await popup.getByLabel("Search accounts").fill("git");
+  await expect(popup.locator(".pinned")).toHaveCount(0);
   await expect(popup.locator(".accounts .who")).toHaveText("GitHubwork");
-  await expect(popup.locator(".accounts .code")).toHaveText(/^\d{4} \d{4}$/);
 
-  await popup.getByRole("button", { name: "Lock now" }).click();
+  await popup.getByRole("button", { name: "Lock" }).click();
   await expect(editor.getByRole("heading", { name: "2FA Chest is locked" })).toBeVisible();
-  await expect(editor.locator("main")).not.toContainText("GitHub");
+  await expect(editor.locator("#app")).not.toContainText("GitHub");
   await editor.getByLabel("Password").fill(PASSWORD);
   await editor.getByRole("button", { name: "Unlock" }).click();
   await expect(editor.getByLabel("Account name")).toHaveValue("work");

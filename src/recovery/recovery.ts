@@ -21,6 +21,7 @@ function messageFor(error: unknown): string {
 function enterKey(): void {
   const input = h("input", { type: "text", autocomplete: "off" });
   const typed = field(words.field, input);
+  typed.box.classList.add("key-field");
   const next = h("button", { type: "submit", className: "primary" }, words.next);
   const form = h("form", {}, typed.box, h("div", {}, next));
   form.addEventListener("submit", async (event) => {
@@ -34,12 +35,13 @@ function enterKey(): void {
       typed.say(messageFor(error));
     }
   });
-  showStep(words.title, h("p", {}, words.intro), form);
+  showStep(words.title, "", h("p", {}, words.intro), form);
   input.focus();
 }
 
 const newPassword = (recoveryKey: string) =>
   choosePassword({
+    corner: "",
     intro: () => [],
     onChosen: async (password, goBack) => newKey(recoveryKey, password, goBack),
   });
@@ -48,6 +50,7 @@ const newPassword = (recoveryKey: string) =>
 async function newKey(recoveryKey: string, newPassword: string, onBack: () => void) {
   const newRecoveryKeyText = await newRecoveryKey();
   showRecoveryKey({
+    corner: "",
     intro: () => [h("p", {}, words.newKey)],
     key: newRecoveryKeyText,
     nextLabel: words.finish,
@@ -56,7 +59,7 @@ async function newKey(recoveryKey: string, newPassword: string, onBack: () => vo
       try {
         const request = { recoveryKey, newPassword, newRecoveryKey: newRecoveryKeyText };
         await askBackground("recover", request);
-        showStep(words.done.title, h("p", {}, words.done.text));
+        showStep(words.done.title, "", h("p", {}, words.done.text));
         return undefined;
       } catch (error) {
         return messageFor(error);
@@ -66,6 +69,6 @@ async function newKey(recoveryKey: string, newPassword: string, onBack: () => vo
 }
 
 const state = await askBackground("state", {});
-if (state.vault === "damaged") showStep(text.damaged.title, h("p", {}, text.damaged.text));
+if (state.vault === "damaged") showStep(text.damaged.title, "", h("p", {}, text.damaged.text));
 else if (state.hasRecoveryKey) enterKey();
-else showStep(words.none.title, h("p", {}, words.none.text));
+else showStep(words.none.title, "", h("p", {}, words.none.text));

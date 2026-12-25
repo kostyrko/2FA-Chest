@@ -48,8 +48,8 @@ export const text = {
     title: "Your recovery key",
     intro:
       "If you forget your password, this key lets you choose a new one. Print it or write it down.",
-    warning:
-      "Keep it away from this computer. Anyone who has this key and a copy of your data can open your codes.",
+    keepAway: "Keep it away from this computer.",
+    warning: " Anyone who has this key and a copy of your data can open your codes.",
     copy: "Copy",
     copied: "Copied",
     print: "Print",
@@ -90,17 +90,19 @@ export const text = {
       seconds === 1 ? "Try again in 1 second" : `Try again in ${seconds} seconds`,
   },
   list: {
-    lock: "Lock now",
+    lock: "Lock",
     empty: "No accounts yet.",
     add: "Add account",
     search: "Search accounts",
     nothingFound: (query: string) => `Nothing found for “${query}”.`,
-    copy: "Copy",
+    copyCode: "Copy code",
     copied: "Copied",
     edit: "Edit",
     editLabel: (account: string) => `Edit ${account}`,
     copyLabel: (account: string) => `Copy the code for ${account}`,
+    copyCodeLabel: (account: string) => `Copy code for ${account}`,
     left: (seconds: number) => `${seconds} s`,
+    thenNext: (next: string) => `then ${next}`,
     leftThen: (seconds: number, next: string) => `${seconds} s, then ${next}`,
   },
   add: {

@@ -8,6 +8,7 @@ import { askBackground } from "../shared/messaging";
 import { groupDigits } from "../ui/code";
 import { codeSettings } from "../ui/code-settings";
 import { button, field, h } from "../ui/dom";
+import { icon } from "../ui/icons";
 import { text } from "../ui/text.en";
 
 const words = text.add;
@@ -15,17 +16,20 @@ type Draft = Omit<NewAccount, "spaceId">;
 
 /** Paste a link or type the details, look at the result, and only then save it. */
 export function addAccount(onDone: () => void): HTMLElement {
-  const page = h("div", { className: "panel add" });
-  const show = (title: string, onBack: () => void, ...content: Node[]) => {
+  const page = h("div", { className: "screen" });
+  const show = (title: string, onBack: () => void, content: Node[], onLid: Node[] = []) => {
+    const back = button("", onBack, "on-lid square");
+    back.append(icon("back"));
+    back.title = words.back;
+    back.setAttribute("aria-label", words.back);
     page.replaceChildren(
       h(
-        "div",
-        { className: "row" },
-        h("h1", {}, title),
-        h("span", { className: "spacer" }),
-        button(words.back, onBack),
+        "header",
+        { className: "lid" },
+        h("div", { className: "row" }, back, h("h1", {}, title)),
+        ...onLid,
       ),
-      ...content,
+      h("div", { className: "body" }, ...content),
     );
     page.querySelector<HTMLElement>("input, .primary")?.focus();
   };
@@ -50,12 +54,7 @@ export function addAccount(onDone: () => void): HTMLElement {
         link.say(typeof message === "string" ? message : message(error.value));
       }
     });
-    show(
-      words.title,
-      onDone,
-      form,
-      button(words.manual, () => byHand()),
-    );
+    show(words.title, onDone, [form, button(words.manual, () => byHand())]);
   };
 
   const byHand = (draft?: Draft, typedSecret = "") => {
@@ -96,7 +95,7 @@ export function addAccount(onDone: () => void): HTMLElement {
       };
       preview(entered, () => byHand(entered, inputs.secret.value));
     });
-    show(words.manual, start, form);
+    show(words.manual, start, [form]);
   };
 
   const preview = (draft: Draft, onBack: () => void) => {
@@ -105,6 +104,14 @@ export function addAccount(onDone: () => void): HTMLElement {
     const nameInput = h("input", { type: "text", autocomplete: "off", value: draft.name });
     const issuer = field(words.issuer, issuerInput);
     const code = h("p", { className: "code large" });
+    code.classList.toggle("long", draft.digits === 8);
+    const shownCode = h(
+      "div",
+      { className: "preview" },
+      h("p", { className: "quiet" }, words.codeNow),
+      code,
+      h("p", { className: "quiet" }, words.settings(draft.hash, draft.digits, draft.periodSeconds)),
+    );
     const problem = h("p", { className: "error" });
     problem.setAttribute("role", "alert");
     const save = h("button", { type: "submit", className: "primary" }, words.save);
@@ -112,12 +119,9 @@ export function addAccount(onDone: () => void): HTMLElement {
 
     const form = h(
       "form",
-      {},
+      { className: "whole" },
       issuer.box,
       field(words.name, nameInput).box,
-      h("p", { className: "quiet" }, words.codeNow),
-      code,
-      h("p", { className: "quiet" }, words.settings(draft.hash, draft.digits, draft.periodSeconds)),
       h("p", {}, words.check),
       problem,
       save,
@@ -143,7 +147,7 @@ export function addAccount(onDone: () => void): HTMLElement {
       }
       save.disabled = false;
     });
-    show(words.previewTitle, onBack, form);
+    show(words.previewTitle, onBack, [form], [shownCode]);
 
     const settings = { ...draft, secret: fromBase64(draft.secret) };
     const showCode = async () => {

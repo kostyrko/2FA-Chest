@@ -32,6 +32,8 @@ export function field(label: string, input: HTMLInputElement, beside?: HTMLEleme
   const box = h("div", { className: "field" }, h("label", { htmlFor: id }, label), line, message);
   return {
     box,
+    /** Part of the box, unless a screen moves it elsewhere. */
+    message,
     say(problem: string) {
       message.textContent = problem;
       input.setAttribute("aria-invalid", String(problem !== ""));

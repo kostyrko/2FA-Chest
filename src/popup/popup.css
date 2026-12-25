@@ -2,56 +2,16 @@ body {
   width: 380px;
 }
 
-main {
+#app {
   display: flex;
   flex-direction: column;
-  min-height: 320px;
+  height: 560px;
 }
 
-.panel {
-  display: flex;
+.screen,
+.locked {
   flex: 1;
-  flex-direction: column;
-  gap: 12px;
-  padding: 24px;
-}
-
-header {
-  padding: 10px 12px 10px 16px;
-  border-bottom: 1px solid var(--divider);
-}
-
-.list {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  max-height: 600px;
-}
-
-.search {
-  padding: 12px 16px 0;
-}
-
-.accounts {
-  flex: 1;
-  margin: 0;
-  padding: 4px 16px;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.accounts li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--divider);
-}
-
-.accounts li.none {
-  justify-content: center;
-  padding: 64px 0;
-  border: 0;
+  min-height: 0;
 }
 
 .who {
@@ -67,10 +27,166 @@ header {
   white-space: nowrap;
 }
 
+.who strong {
+  font-size: 15px;
+}
+
+footer button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+  background: none;
+  color: var(--action);
+}
+
+.screen {
+  display: flex;
+  flex-direction: column;
+}
+
+.screen > .lid {
+  padding: 10px 16px;
+}
+
+.screen > .lid > .row {
+  min-height: 40px;
+}
+
+.lid h1 {
+  font-size: 17px;
+  line-height: 24px;
+}
+
+.locked .lid h1 {
+  font-size: 24px;
+  line-height: 30px;
+}
+
+.screen > .lid strong {
+  font-size: 15px;
+}
+
+.on-lid.square {
+  width: 36px;
+  padding: 0;
+}
+
+.pinned {
+  padding: 12px 4px 26px;
+}
+
+.screen > .lid .pinned strong {
+  overflow: hidden;
+  font-size: 17px;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinned .quiet {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pinned .time,
+.accounts .time {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pinned .soon {
+  color: var(--lid-attention);
+}
+
+.pinned .next {
+  min-height: 20px;
+}
+
+.search {
+  position: relative;
+  padding: 14px 16px 10px;
+}
+
+.has-latch + .search {
+  padding-top: 44px;
+}
+
+.search .icon {
+  position: absolute;
+  bottom: 21px;
+  left: 28px;
+  color: var(--text-secondary);
+}
+
+.search input:not([type="checkbox"]) {
+  height: 40px;
+  padding-left: 38px;
+}
+
+.accounts {
+  flex: 1;
+  margin: 0;
+  padding: 4px 8px;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.accounts li {
+  display: flex;
+  align-items: center;
+  border-radius: 12px;
+}
+
+.accounts li:not(.none):hover {
+  background: var(--hover);
+}
+
+.accounts li.none {
+  justify-content: center;
+  padding: 64px 0;
+}
+
+.accounts button {
+  background: none;
+  font-weight: 400;
+}
+
+.accounts .copy {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px 4px 8px 8px;
+  text-align: left;
+}
+
+.accounts .copy .icon,
+.accounts .edit {
+  color: var(--text-secondary);
+}
+
+.accounts .copied .icon {
+  color: var(--action);
+}
+
+.accounts .edit {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  min-height: 40px;
+  padding: 0;
+}
+
 .who .quiet,
-.time {
-  font-size: 12px;
-  line-height: 16px;
+.accounts .time {
+  font-size: 13px;
+  line-height: 17px;
 }
 
 .what {
@@ -79,53 +195,42 @@ header {
   align-items: flex-end;
 }
 
-.time {
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-}
-
-.time.soon {
+.accounts .time {
   color: var(--attention);
 }
 
-.accounts button {
-  min-width: 76px;
-  padding: 0 8px;
-}
-
-.accounts button.edit {
-  min-width: 32px;
-  padding: 0;
-  border-color: transparent;
-  background: none;
-}
-
-.edit::before {
-  display: block;
-  width: 16px;
-  height: 16px;
-  margin: auto;
-  background: var(--text-secondary);
-  mask: url("../ui/edit.svg") center / contain;
-  content: "";
-}
-
 footer {
-  padding: 10px 16px;
-  border-top: 1px solid var(--divider);
+  padding: 8px 12px;
+  box-shadow: 0 -1px 0 var(--divider);
 }
 
-.add form,
-.add details[open] {
+.body,
+.body form,
+.body details[open] {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 14px;
 }
 
-.add h2 {
-  font-size: 14px;
+.body {
+  flex: 1;
+  padding: 18px 20px 20px;
+  overflow-y: auto;
 }
 
-.add .error:empty {
-  min-height: 0;
+.body h2 {
+  font-size: 15px;
+}
+
+.body form.whole {
+  flex: 1;
+}
+
+.body .primary {
+  flex: none;
+  margin-top: auto;
+}
+
+.preview {
+  padding: 12px 4px 8px;
 }

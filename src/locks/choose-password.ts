@@ -6,7 +6,9 @@ import { suggestPassphrase } from "./passphrase";
 const own = text.password;
 
 export interface PasswordStep {
-  /** Shown above the choice, such as the number of the step. */
+  /** Shown in the corner of the lid, such as the number of the step. */
+  corner: string;
+  /** Shown above the choice. */
   intro: () => Node[];
   /** `goBack` returns to this choice as it was left. */
   onChosen: (password: string, goBack: () => void) => void;
@@ -15,14 +17,22 @@ export interface PasswordStep {
 /** Offers a random passphrase, or lets the user type a password that is hard to guess. */
 export function choosePassword(step: PasswordStep, suggestion = suggestPassphrase()): void {
   const phrase = h("p", { className: "passphrase" }, suggestion);
-  const copy = button(own.copy, async () => {
-    await navigator.clipboard.writeText(phrase.textContent ?? "");
-    copy.textContent = own.copied;
-  });
-  const another = button(own.another, () => {
-    phrase.textContent = suggestPassphrase();
-    copy.textContent = own.copy;
-  });
+  const copy = button(
+    own.copy,
+    async () => {
+      await navigator.clipboard.writeText(phrase.textContent ?? "");
+      copy.textContent = own.copied;
+    },
+    "link",
+  );
+  const another = button(
+    own.another,
+    () => {
+      phrase.textContent = suggestPassphrase();
+      copy.textContent = own.copy;
+    },
+    "link",
+  );
   const next = button(
     own.next,
     () => {
@@ -33,17 +43,17 @@ export function choosePassword(step: PasswordStep, suggestion = suggestPassphras
   );
   showStep(
     own.title,
+    step.corner,
     ...step.intro(),
     h("p", {}, own.intro),
-    h("p", { className: "quiet" }, own.suggested),
-    phrase,
     h(
       "div",
-      { className: "row" },
-      copy,
-      another,
-      button(own.useOwn, () => typePassword(step), "link"),
+      { className: "tray" },
+      h("p", { className: "quiet" }, own.suggested),
+      phrase,
+      h("div", { className: "row" }, copy, another),
     ),
+    button(own.useOwn, () => typePassword(step), "link"),
     h("div", {}, next),
   );
 }
@@ -85,6 +95,6 @@ function typePassword(step: PasswordStep): void {
     else if (!same) second.focus();
     else step.onChosen(first.value, () => typePassword(step));
   });
-  showStep(own.title, ...step.intro(), h("p", {}, own.intro), form);
+  showStep(own.title, step.corner, ...step.intro(), h("p", {}, own.intro), form);
   first.focus();
 }

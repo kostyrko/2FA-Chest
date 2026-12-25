@@ -60,7 +60,7 @@ test("setup with the suggested passphrase, which then unlocks", async ({
 
   const popup = await context.newPage();
   await popup.goto(address(extensionId, "popup"));
-  await popup.getByRole("button", { name: "Lock now" }).click();
+  await popup.getByRole("button", { name: "Lock" }).click();
   await popup.getByLabel("Password").fill(chosen);
   await popup.keyboard.press("Enter");
   await expect(popup.getByText("No accounts yet.")).toBeVisible();
@@ -98,7 +98,7 @@ test("wrong passwords, the wait, and locking every open popup", async ({
   const other = await context.newPage();
   await other.goto(address(extensionId, "popup"));
   await expect(other.getByText("No accounts yet.")).toBeVisible();
-  await page.getByRole("button", { name: "Lock now" }).click();
+  await page.getByRole("button", { name: "Lock" }).click();
   await expect(other.getByRole("heading", { name: "2FA Chest is locked" })).toBeVisible();
   await expect(other.getByText("No accounts yet.")).toHaveCount(0);
 
@@ -139,7 +139,7 @@ test("a forgotten password is replaced with the recovery key", async ({ context,
   const key = await setUp(page, extensionId);
   const popup = await context.newPage();
   await popup.goto(address(extensionId, "popup"));
-  await popup.getByRole("button", { name: "Lock now" }).click();
+  await popup.getByRole("button", { name: "Lock" }).click();
   const opening = context.waitForEvent("page");
   await popup.getByRole("button", { name: "Forgot your password?" }).click();
   const recovery = await opening;
@@ -157,9 +157,9 @@ test("a forgotten password is replaced with the recovery key", async ({ context,
   const newKey = (await recovery.locator(".recovery-key").textContent()) ?? "";
   expect(newKey).not.toBe(key);
 
-  // On paper, there are only the title, what the key is for, and the key.
+  // On paper, there are only the key and what it is for.
   await recovery.emulateMedia({ media: "print" });
-  await expect(recovery.locator("main > :visible")).toHaveCount(3);
+  await expect(recovery.locator("#app > .lid, main > *").filter({ visible: true })).toHaveCount(2);
   await recovery.emulateMedia({ media: "screen" });
 
   await recovery.getByLabel("I have printed it").check();
@@ -169,7 +169,7 @@ test("a forgotten password is replaced with the recovery key", async ({ context,
 
   const reopened = await context.newPage();
   await reopened.goto(address(extensionId, "popup"));
-  await reopened.getByRole("button", { name: "Lock now" }).click();
+  await reopened.getByRole("button", { name: "Lock" }).click();
   await reopened.getByLabel("Password").fill(password);
   await reopened.keyboard.press("Enter");
   await expect(reopened.getByText("No accounts yet.")).toBeVisible();

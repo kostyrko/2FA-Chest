@@ -5,11 +5,15 @@ import { askBackground } from "../shared/messaging";
 import { groupDigits } from "../ui/code";
 import { codeSettings } from "../ui/code-settings";
 import { button, field, h } from "../ui/dom";
+import { pageFrame } from "../ui/steps";
 import { text } from "../ui/text.en";
-import { runVaultPage, show, showProblem } from "../ui/vault-page";
+import { runVaultPage, show } from "../ui/vault-page";
 
 const words = text.account;
 document.title = words.title;
+
+const showPage = (...content: Node[]) => show(...pageFrame(words.title, "", ...content));
+const showMessage = (message: string) => showPage(h("p", {}, message));
 
 const messageFor = (error: unknown) => {
   const code = error instanceof CommandError ? error.code : "failed";
@@ -21,7 +25,7 @@ async function openAccount(): Promise<void> {
   const { accounts } = await askBackground("view", {});
   const account = accounts.find(({ id }) => id === location.hash.slice(1));
   if (account) showEditor(account);
-  else showProblem(words.gone);
+  else showMessage(words.gone);
 }
 
 function showEditor(saved: AccountView): void {
@@ -32,7 +36,7 @@ function showEditor(saved: AccountView): void {
   const settings = codeSettings(saved);
   const code = h("p", { className: "code large" });
   const hint = h("p", { className: "quiet" });
-  const status = h("p", {});
+  const status = h("p", { className: "saved" });
   status.setAttribute("role", "status");
   const problem = h("p", { className: "error" });
   problem.setAttribute("role", "alert");
@@ -85,11 +89,18 @@ function showEditor(saved: AccountView): void {
   const form = h(
     "form",
     { noValidate: true },
+    // First, because a change of the code settings below shows here.
+    h("div", { className: "tray" }, h("p", { className: "quiet" }, text.add.codeNow), code),
     issuer.box,
     field(text.add.name, nameInput).box,
     h("label", { className: "check" }, pinned, words.pinned),
-    h("div", {}, h("p", { className: "quiet" }, text.add.codeNow), code),
-    h("details", {}, h("summary", {}, words.codeSettings), ...settings.fields, hint),
+    h(
+      "details",
+      {},
+      h("summary", {}, words.codeSettings),
+      h("div", { className: "settings" }, ...settings.fields),
+      hint,
+    ),
     problem,
     h("div", { className: "row" }, save, status),
   );
@@ -119,8 +130,7 @@ function showEditor(saved: AccountView): void {
     save.disabled = false;
   });
 
-  show(
-    h("h1", {}, words.title),
+  showPage(
     form,
     h(
       "div",
@@ -147,7 +157,7 @@ function confirmDelete(account: AccountView): void {
       remove.disabled = true;
       try {
         await askBackground("deleteAccount", { id: account.id });
-        showProblem(words.deleted(label));
+        showMessage(words.deleted(label));
       } catch (error) {
         problem.textContent = messageFor(error);
         remove.disabled = false;
@@ -160,7 +170,7 @@ function confirmDelete(account: AccountView): void {
     {},
     title,
     h("p", {}, words.confirm.text),
-    h("p", {}, words.confirm.noUndo),
+    h("p", {}, h("strong", {}, words.confirm.noUndo)),
     problem,
     h(
       "div",
@@ -178,5 +188,5 @@ function confirmDelete(account: AccountView): void {
 
 runVaultPage({
   onOpen: openAccount,
-  onNoVault: async () => showProblem(words.gone),
+  onNoVault: async () => showMessage(words.gone),
 });
