@@ -1,5 +1,5 @@
 import type { AccountChanges, NewAccount, Space } from "../core/account";
-import type { OtpDigits, OtpHash } from "../core/otp";
+import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
 import type { Encrypted, VaultHeader } from "../vault/encryption";
 
 /** What a page may know about an account. The secret is not among it. */
@@ -9,13 +9,17 @@ export interface AccountView {
   issuer: string;
   name: string;
   pinned: boolean;
+  type: OtpType;
+  /** Empty for a counter-based account until the user asks for a code. */
   code: string;
+  /** Empty for a counter-based account. */
   nextCode: string;
-  /** Milliseconds since 1970 */
-  codeEndsAt: number;
+  /** Milliseconds since 1970, or null for a code that does not end with time. */
+  codeEndsAt: number | null;
   hash: OtpHash;
   digits: OtpDigits;
-  periodSeconds: number;
+  /** Missing for a counter-based account. */
+  periodSeconds?: number;
 }
 
 export interface VaultView {
@@ -100,21 +104,33 @@ export interface PageCommands {
   touch: { request: object; reply: null };
   view: { request: object; reply: VaultView };
   addAccount: { request: AddRequest; reply: AddReply };
-  /** The code that an account would show after these changes. Nothing is changed. */
+  /** Moves a counter-based account on by one. The vault then shows the new code. */
+  newCode: { request: { id: string }; reply: null };
+  /** The code that a time-based account would show after these changes. Nothing is changed. */
   previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
   editAccount: { request: EditRequest; reply: null };
   deleteAccount: { request: { id: string }; reply: null };
 }
 
-export interface StoredVault {
+export interface StoredRecord {
   version: number;
   sealed: Encrypted;
 }
 
+/** Everything the keeper decrypts. */
+export interface StoredRecords {
+  vault: StoredRecord;
+  /** Null until there has been a counter-based account. */
+  counters: StoredRecord | null;
+}
+
+/** The encrypted records, by their names in storage. */
+export type SealedName = keyof StoredRecords;
+
 /** Commands from the service worker to the vault keeper. */
 export interface KeeperCommands {
-  /** The version of the vault in memory, or null while locked. */
-  status: { request: object; reply: { version: number | null } };
+  /** The versions of the records in memory, or null while locked. No counters yet is 0. */
+  status: { request: object; reply: { versions: Record<SealedName, number> | null } };
   create: {
     request: { password: string; recoveryKey?: string; autoLockMinutes: number };
     reply: VaultHeader;
@@ -122,22 +138,17 @@ export interface KeeperCommands {
   checkRecoveryKey: { request: { recoveryKey: string; header: unknown }; reply: null };
   /** Unlocks, and returns the header with the new locks for saving. */
   recover: {
-    request: RecoverRequest & { header: unknown; vault: StoredVault; autoLockMinutes: number };
+    request: RecoverRequest & StoredRecords & { header: unknown; autoLockMinutes: number };
     reply: VaultHeader;
   };
   unlock: {
-    request: {
-      password: string;
-      header: unknown;
-      vault: StoredVault;
-      autoLockMinutes: number;
-    };
+    request: StoredRecords & { password: string; header: unknown; autoLockMinutes: number };
     reply: null;
   };
   checkPassword: { request: { password: string; header: unknown }; reply: null };
   /** Returns the header with the new locks for saving. The vault stays open. */
   changeLocks: {
-    request: ChangeLocksRequest & { header: unknown; vault: StoredVault };
+    request: ChangeLocksRequest & StoredRecords & { header: unknown };
     reply: VaultHeader;
   };
   setAutoLock: { request: { minutes: number }; reply: null };
@@ -150,9 +161,10 @@ export interface KeeperCommands {
   editAccount: { request: EditRequest; reply: { changed: boolean } };
   deleteAccount: { request: { id: string }; reply: null };
   previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
-  seal: { request: { version: number }; reply: Encrypted };
-  verify: { request: StoredVault; reply: null };
-  load: { request: StoredVault; reply: null };
+  newCode: { request: { id: string }; reply: null };
+  seal: { request: { name: SealedName; version: number }; reply: Encrypted };
+  verify: { request: StoredRecord & { name: SealedName }; reply: null };
+  load: { request: StoredRecords; reply: null };
 }
 
 type Message<To extends string, Commands> = {

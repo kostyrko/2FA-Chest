@@ -1,5 +1,5 @@
 import { fromBase64 } from "./bytes";
-import type { OtpDigits, OtpHash } from "./otp";
+import type { OtpDigits, OtpHash, OtpType } from "./otp";
 
 export interface AllowedSite {
   origin: string;
@@ -10,15 +10,16 @@ export interface AllowedSite {
 export interface Account {
   id: string;
   spaceId: string;
-  /** Counter-based accounts arrive with T-022, because their counter needs its own record. */
-  type: "totp";
+  /** Time-based or counter-based. The counter is kept in a record of its own. */
+  type: OtpType;
   issuer: string;
   name: string;
   /** Base64 */
   secret: string;
   hash: OtpHash;
   digits: OtpDigits;
-  periodSeconds: number;
+  /** Only for time-based codes. */
+  periodSeconds?: number;
   sites: AllowedSite[];
   pinned: boolean;
   order: number;
@@ -28,7 +29,10 @@ export interface Account {
 export type NewAccount = Pick<
   Account,
   "spaceId" | "type" | "issuer" | "name" | "secret" | "hash" | "digits" | "periodSeconds"
->;
+> & {
+  /** Only for counter-based codes: the counter of the first code. */
+  counter?: number;
+};
 
 export const accountLabel = ({ issuer, name }: { issuer: string; name: string }) =>
   [issuer, name].filter(Boolean).join(", ");
@@ -44,7 +48,15 @@ export function changeAccount(account: Account, value: unknown): Account {
   const { pinned = account.pinned, ...others } = value as AccountChanges;
   if (typeof pinned !== "boolean") throw new InvalidInputError("Invalid pin");
   const { spaceId, type, secret } = account;
-  const checked = checkNewAccount({ ...account, ...others, spaceId, type, secret });
+  // Only `NewAccount` has a counter, so an edit cannot turn it back.
+  const { counter: _, ...checked } = checkNewAccount({
+    ...account,
+    ...others,
+    spaceId,
+    type,
+    secret,
+    counter: 0,
+  });
   return { ...account, ...checked, pinned };
 }
 
@@ -72,30 +84,27 @@ export function checkNewAccount(value: unknown): NewAccount {
     throw new InvalidInputError(`Invalid ${what}`);
   };
   if (typeof value !== "object" || value === null) return refuse("account");
-  const { spaceId, type, issuer, name, secret, hash, digits, periodSeconds } =
+  const { spaceId, type, issuer, name, secret, hash, digits, periodSeconds, counter } =
     value as Partial<NewAccount>;
   if (typeof spaceId !== "string") return refuse("space");
-  if (type !== "totp") return refuse("type");
+  if (type !== "totp" && type !== "hotp") return refuse("type");
   if (typeof issuer !== "string" || issuer.length > MAX_TEXT) return refuse("issuer");
   if (typeof name !== "string" || name.length > MAX_TEXT) return refuse("name");
   if (`${issuer}${name}`.trim() === "") return refuse("name");
   if (typeof secret !== "string" || !isSecret(secret)) return refuse("secret");
   if (hash !== "SHA-1" && hash !== "SHA-256" && hash !== "SHA-512") return refuse("hash");
   if (digits !== 6 && digits !== 7 && digits !== 8) return refuse("length");
-  if (!Number.isSafeInteger(periodSeconds) || (periodSeconds as number) < 1) {
-    return refuse("period");
+  const account = { spaceId, type, issuer, name, secret, hash, digits };
+  if (type === "hotp") {
+    if (!isWhole(counter, 0)) return refuse("counter");
+    return { ...account, counter };
   }
-  return {
-    spaceId,
-    type,
-    issuer,
-    name,
-    secret,
-    hash,
-    digits,
-    periodSeconds: periodSeconds as number,
-  };
+  if (!isWhole(periodSeconds, 1)) return refuse("period");
+  return { ...account, periodSeconds };
 }
+
+const isWhole = (value: unknown, from: number): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= from;
 
 function isSecret(base64: string): boolean {
   try {

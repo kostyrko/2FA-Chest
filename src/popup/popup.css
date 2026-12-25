@@ -98,6 +98,17 @@ footer button {
   white-space: nowrap;
 }
 
+/* A counter-based account shows no code before the user asks for one. */
+.pinned .code:empty::before {
+  content: "••• •••";
+  color: var(--on-lid-quiet);
+}
+
+.accounts .ask {
+  color: var(--action);
+  font-weight: 600;
+}
+
 .pinned .soon {
   color: var(--lid-attention);
 }
@@ -206,7 +217,7 @@ footer {
 
 .body,
 .body form,
-.body details[open] {
+.body details::details-content {
   display: flex;
   flex-direction: column;
   gap: 14px;
@@ -216,6 +227,10 @@ footer {
   flex: 1;
   padding: 18px 20px 20px;
   overflow-y: auto;
+}
+
+.body details[open] summary {
+  margin-bottom: 14px;
 }
 
 .body h2 {

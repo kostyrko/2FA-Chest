@@ -91,7 +91,6 @@ test("wrong passwords, the wait, and locking every open popup", async ({
   context,
   extensionId,
 }) => {
-  test.setTimeout(30_000);
   const page = await context.newPage();
   await setUp(page, extensionId);
   await page.goto(address(extensionId, "popup"));
@@ -134,7 +133,6 @@ test("a damaged vault is reported and left alone", async ({ context, extensionId
 });
 
 test("a forgotten password is replaced with the recovery key", async ({ context, extensionId }) => {
-  test.setTimeout(30_000);
   const page = await context.newPage();
   const key = await setUp(page, extensionId);
   const popup = await context.newPage();

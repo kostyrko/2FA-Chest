@@ -63,7 +63,7 @@ export function addAccount(onDone: () => void): HTMLElement {
       name: h("input", { type: "text", autocomplete: "off", value: draft?.name ?? "" }),
       secret: h("input", { type: "text", autocomplete: "off", value: typedSecret }),
     };
-    const settings = codeSettings(draft);
+    const settings = codeSettings("adding", draft);
     const issuer = field(words.issuer, inputs.issuer);
     const name = field(words.name, inputs.name);
     const secret = field(words.secret, inputs.secret);
@@ -87,7 +87,6 @@ export function addAccount(onDone: () => void): HTMLElement {
       if (!chosen) advanced.open = true;
       if (!bytes || !hasName || !chosen) return;
       const entered: Draft = {
-        type: "totp",
         issuer: inputs.issuer.value.trim(),
         name: inputs.name.value.trim(),
         secret: toBase64(bytes),
@@ -103,15 +102,7 @@ export function addAccount(onDone: () => void): HTMLElement {
     const issuerInput = h("input", { type: "text", autocomplete: "off", value: draft.issuer });
     const nameInput = h("input", { type: "text", autocomplete: "off", value: draft.name });
     const issuer = field(words.issuer, issuerInput);
-    const code = h("p", { className: "code large" });
-    code.classList.toggle("long", draft.digits === 8);
-    const shownCode = h(
-      "div",
-      { className: "preview" },
-      h("p", { className: "quiet" }, words.codeNow),
-      code,
-      h("p", { className: "quiet" }, words.settings(draft.hash, draft.digits, draft.periodSeconds)),
-    );
+    const { periodSeconds } = draft;
     const problem = h("p", { className: "error" });
     problem.setAttribute("role", "alert");
     const save = h("button", { type: "submit", className: "primary" }, words.save);
@@ -122,7 +113,7 @@ export function addAccount(onDone: () => void): HTMLElement {
       { className: "whole" },
       issuer.box,
       field(words.name, nameInput).box,
-      h("p", {}, words.check),
+      h("p", {}, periodSeconds === undefined ? words.checkCounted : words.check),
       problem,
       save,
     );
@@ -147,14 +138,8 @@ export function addAccount(onDone: () => void): HTMLElement {
       }
       save.disabled = false;
     });
-    show(words.previewTitle, onBack, [form], [shownCode]);
-
-    const settings = { ...draft, secret: fromBase64(draft.secret) };
-    const showCode = async () => {
-      code.textContent = groupDigits(await totp(settings, Date.now()));
-    };
-    void showCode();
-    const timer = setInterval(() => (code.isConnected ? showCode() : clearInterval(timer)), 500);
+    const shown = periodSeconds === undefined ? counted(draft) : codeNow(draft, periodSeconds);
+    show(words.previewTitle, onBack, [form], [shown]);
   };
 
   start();
@@ -162,3 +147,31 @@ export function addAccount(onDone: () => void): HTMLElement {
   queueMicrotask(() => page.querySelector("input")?.focus());
   return page;
 }
+
+/** The code of a time-based account, which follows the time while it is on screen. */
+function codeNow(draft: Draft, periodSeconds: number): HTMLElement {
+  const code = h("p", { className: "code large" });
+  code.classList.toggle("long", draft.digits === 8);
+  const settings = { ...draft, periodSeconds, secret: fromBase64(draft.secret) };
+  const showCode = async () => {
+    code.textContent = groupDigits(await totp(settings, Date.now()));
+  };
+  void showCode();
+  const timer = setInterval(() => (code.isConnected ? showCode() : clearInterval(timer)), 500);
+  return h(
+    "div",
+    { className: "preview" },
+    h("p", { className: "quiet" }, words.codeNow),
+    code,
+    h("p", { className: "quiet" }, words.settings(draft.hash, draft.digits, periodSeconds)),
+  );
+}
+
+/** Shows no code, because each one works only once and nothing is saved yet. */
+const counted = ({ hash, digits, counter = 0 }: Draft) =>
+  h(
+    "div",
+    { className: "preview" },
+    h("p", {}, words.counted),
+    h("p", { className: "quiet" }, words.settingsCounted(hash, digits, counter)),
+  );

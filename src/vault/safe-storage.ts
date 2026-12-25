@@ -37,6 +37,8 @@ export class NotSavedError extends Error {
 const POINTER = "pointer";
 const RECORD = "record:";
 export const UNDOABLE = "vault";
+/** Has no undo copies: an old counter would repeat codes that were used. */
+export const COUNTERS = "counters";
 export const UNDO_LIMIT = 10;
 
 const recordKey = (name: string, version: number) => `${RECORD}${name}:${version}`;

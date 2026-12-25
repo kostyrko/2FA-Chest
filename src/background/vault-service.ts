@@ -6,7 +6,9 @@ import type {
   PageCommands,
   ReplyOf,
   RequestOf,
-  StoredVault,
+  SealedName,
+  StoredRecord,
+  StoredRecords,
 } from "../shared/messages";
 import {
   DamagedDataError,
@@ -14,7 +16,7 @@ import {
   hasRecoveryKey,
   type VaultHeader,
 } from "../vault/encryption";
-import { type Change, type SafeStorage, UNDOABLE } from "../vault/safe-storage";
+import { type Change, COUNTERS, type SafeStorage, UNDOABLE } from "../vault/safe-storage";
 import type { DeviceSettings } from "./device-settings";
 
 const HEADER = "header";
@@ -34,9 +36,8 @@ export type AskKeeper = <Name extends keyof KeeperCommands>(
   request: RequestOf<KeeperCommands, Name>,
 ) => Promise<ReplyOf<KeeperCommands, Name>>;
 
-interface Stored {
+interface Stored extends StoredRecords {
   header: unknown;
-  vault: StoredVault;
 }
 
 export interface ServiceOptions {
@@ -68,9 +69,9 @@ export class VaultService implements Handlers<PageCommands> {
       throw error;
     }
     if (!stored) return { vault: "none", ...closed };
-    const { version } = await this.#options.askKeeper("status", {});
+    const { versions } = await this.#options.askKeeper("status", {});
     return {
-      vault: version === null ? "locked" : "unlocked",
+      vault: versions === null ? "locked" : "unlocked",
       waitUntil: await this.#waitUntil(),
       hasRecoveryKey: hasRecoveryKey(stored.header),
       autoLockMinutes,
@@ -85,7 +86,7 @@ export class VaultService implements Handlers<PageCommands> {
         ...request,
         autoLockMinutes: await device.autoLockMinutes(),
       });
-      await this.#saveHeader(header, (change) => this.#save([change]));
+      await this.#saveHeader(header, (change) => this.#save(["vault"], [change]));
       return null;
     });
 
@@ -168,8 +169,19 @@ export class VaultService implements Handlers<PageCommands> {
     this.#inTurn(async () => {
       await this.#syncKeeper();
       const reply = await this.#options.askKeeper("addAccount", request);
-      if ("added" in reply) await this.#save([]);
+      // The first counter is saved in the same step, so an account never lacks one.
+      const isCounted = request.account.type === "hotp";
+      if ("added" in reply) await this.#save(isCounted ? ["vault", "counters"] : ["vault"]);
       return reply;
+    });
+
+  /** The new counter is saved first. An interruption skips a code, and never repeats one. */
+  newCode: Handlers<PageCommands>["newCode"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      await this.#options.askKeeper("newCode", request);
+      await this.#save(["counters"]);
+      return null;
     });
 
   previewCode: Handlers<PageCommands>["previewCode"] = (request) =>
@@ -182,7 +194,7 @@ export class VaultService implements Handlers<PageCommands> {
     this.#inTurn(async () => {
       await this.#syncKeeper();
       const { changed } = await this.#options.askKeeper("editAccount", request);
-      if (changed) await this.#save([]);
+      if (changed) await this.#save(["vault"]);
       return null;
     });
 
@@ -190,7 +202,7 @@ export class VaultService implements Handlers<PageCommands> {
     this.#inTurn(async () => {
       await this.#syncKeeper();
       await this.#options.askKeeper("deleteAccount", request);
-      await this.#save([]);
+      await this.#save(["vault"]);
       return null;
     });
 
@@ -220,8 +232,8 @@ export class VaultService implements Handlers<PageCommands> {
 
   /** What is stored, provided that the vault is unlocked. */
   async #openedVault(): Promise<Stored> {
-    const { version } = await this.#options.askKeeper("status", {});
-    if (version === null) throw new CommandError("locked");
+    const { versions } = await this.#options.askKeeper("status", {});
+    if (versions === null) throw new CommandError("locked");
     const stored = await this.#stored();
     if (!stored) throw new CommandError("no-vault");
     return stored;
@@ -240,11 +252,13 @@ export class VaultService implements Handlers<PageCommands> {
     const { storage } = this.#options;
     const header = await storage.read(HEADER);
     const vault = await storage.read(UNDOABLE);
+    const counters = await storage.read(COUNTERS);
     if (!header && !vault) return undefined;
     if (!header || !vault) throw new DamagedDataError("Part of the vault is missing");
     return {
       header: header.content,
-      vault: { version: vault.version, sealed: vault.content as Encrypted },
+      vault: sealedRecord(vault),
+      counters: counters ? sealedRecord(counters) : null,
     };
   }
 
@@ -258,17 +272,19 @@ export class VaultService implements Handlers<PageCommands> {
     }
   }
 
-  /** Saves the change that the keeper has prepared, together with any others given. */
-  async #save(others: Change[]): Promise<void> {
+  /** Saves the records that the keeper has prepared, together with any other changes given. */
+  async #save(names: SealedName[], others: Change[] = []): Promise<void> {
     const { askKeeper, storage } = this.#options;
-    const vaultChange: Change = {
-      name: UNDOABLE,
-      make: (version) => askKeeper("seal", { version }),
-      check: async (stored, version) => {
-        await askKeeper("verify", { version, sealed: stored as Encrypted });
-      },
-    };
-    await storage.save([...others, vaultChange]);
+    const prepared = names.map(
+      (name): Change => ({
+        name,
+        make: (version) => askKeeper("seal", { name, version }),
+        check: async (stored, version) => {
+          await askKeeper("verify", { name, version, sealed: stored as Encrypted });
+        },
+      }),
+    );
+    await storage.save([...others, ...prepared]);
     // The change is saved at this point. If the vault was locked just now, it is loaded
     // at the next unlock instead.
     await this.#syncKeeper().catch((error) => {
@@ -278,9 +294,11 @@ export class VaultService implements Handlers<PageCommands> {
 
   /** The service worker may have stopped between saving a change and telling the keeper. */
   async #syncKeeper(): Promise<void> {
-    const { vault } = await this.#openedVault();
-    const { version } = await this.#options.askKeeper("status", {});
-    if (vault.version !== version) await this.#options.askKeeper("load", vault);
+    const { vault, counters } = await this.#openedVault();
+    const { versions } = await this.#options.askKeeper("status", {});
+    if (vault.version !== versions?.vault || (counters?.version ?? 0) !== versions.counters) {
+      await this.#options.askKeeper("load", { vault, counters });
+    }
   }
 
   #inTurn<T>(task: () => Promise<T>): Promise<T> {
@@ -289,6 +307,9 @@ export class VaultService implements Handlers<PageCommands> {
     return result;
   }
 }
+
+const sealedRecord = ({ version, content }: { version: number; content: unknown }) =>
+  ({ version, sealed: content as Encrypted }) satisfies StoredRecord;
 
 const headerChange = (header: VaultHeader): Change => ({
   name: HEADER,

@@ -66,12 +66,20 @@ test("setup links are read, and missing settings get the usual values", () => {
   expect(readSetupLink(`otpauth://totp/100%?secret=${SECRET}`)).toMatchObject({ name: "100%" });
 });
 
+test("a link for counter-based codes keeps its counter and has no period", () => {
+  const link = `otpauth://hotp/Bank:a?secret=${SECRET}&counter=7&period=30`;
+  const settings = { issuer: "Bank", name: "a", secret, hash: "SHA-1", digits: 6 };
+  expect(readSetupLink(link)).toEqual({ type: "hotp", ...settings, counter: 7 });
+});
+
 test("a setting that is given but unknown is never replaced by a guess", () => {
   const good = `otpauth://totp/a?secret=${SECRET}`;
   for (const [link, problem, value] of [
     ["", "not-a-link", ""],
     ["https://example.org", "not-a-link", ""],
-    [`otpauth://hotp/a?secret=${SECRET}&counter=1`, "type", "hotp"],
+    [`otpauth://yaotp/a?secret=${SECRET}`, "type", "yaotp"],
+    [`otpauth://hotp/a?secret=${SECRET}&counter=-1`, "counter", "-1"],
+    [`otpauth://hotp/a?secret=${SECRET}&counter=`, "counter", ""],
     ["otpauth://totp/a", "secret", ""],
     ["otpauth://totp/a?secret=189", "secret", ""],
     [`${good}&algorithm=MD5`, "hash", "MD5"],
