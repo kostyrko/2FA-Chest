@@ -1,0 +1,27 @@
+import { InvalidInputError } from "../core/account";
+import { DamagedDataError, WrongPasswordError } from "../vault/encryption";
+import { NotSavedError } from "../vault/safe-storage";
+import type { ErrorCode } from "./messages";
+
+/** An error that another part of the extension reported, or that has no class of its own. */
+export class CommandError extends Error {
+  override name = "CommandError";
+  readonly code: ErrorCode;
+  constructor(code: ErrorCode) {
+    super(code);
+    this.code = code;
+  }
+}
+
+/** Only a code crosses between parts, because a message text could carry something private. */
+export function errorCode(error: unknown): ErrorCode {
+  if (error instanceof CommandError) return error.code;
+  if (error instanceof WrongPasswordError) return "wrong-password";
+  if (error instanceof DamagedDataError) return "damaged";
+  if (error instanceof InvalidInputError) return "invalid";
+  if (error instanceof NotSavedError) {
+    // Locking during a save is not a storage problem, and the page should say so.
+    return error.cause instanceof CommandError ? error.cause.code : "not-saved";
+  }
+  return "failed";
+}

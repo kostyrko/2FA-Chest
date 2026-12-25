@@ -7,6 +7,8 @@ let opening: Promise<void> | undefined;
  * Chrome allows one such page, and opening a second one fails, so callers share one attempt.
  */
 export async function ensureKeeper(): Promise<void> {
+  // While the page is still loading it exists already, but does not answer yet.
+  if (opening) return opening;
   if (await chrome.offscreen.hasDocument()) return;
   opening ??= chrome.offscreen
     .createDocument({

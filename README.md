@@ -20,7 +20,7 @@ To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpa
 
 | Folder           | Holds                                               |
 | ---------------- | --------------------------------------------------- |
-| `src/background` | Service worker: storage, alarms, filling            |
+| `src/background` | Service worker: storage, filling                    |
 | `src/keeper`     | Hidden page that holds the vault key while unlocked |
 | `src/popup`      | The popup                                           |
 | `tests`          | Unit tests and browser tests                        |
