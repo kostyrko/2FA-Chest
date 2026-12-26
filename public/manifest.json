@@ -16,6 +16,7 @@
   "background": { "service_worker": "background.js", "type": "module" },
   "permissions": ["storage", "activeTab", "scripting", "idle", "offscreen"],
   "commands": {
+    "_execute_action": { "suggested_key": { "default": "Alt+Shift+F" } },
     "lock": { "suggested_key": { "default": "Alt+Shift+L" }, "description": "Lock now" }
   },
   "optional_permissions": ["clipboardWrite"],

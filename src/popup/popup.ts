@@ -20,7 +20,7 @@ const openList = async (): Promise<void> => {
     return show(lookAlikeWarning(page, lookAlike.saved, onList));
   }
   const list = await accountList(view, {
-    site: page && { origin: page.origin, lookAlike },
+    site: page && { ...page, lookAlike },
     onAdd: (spaceId) => show(addAccount(view, { spaceId, page, onDone: openList })),
     onAllow: () => page && show(allowSite(view, page, openList)),
   });

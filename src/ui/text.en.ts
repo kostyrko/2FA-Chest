@@ -213,10 +213,25 @@ export const text = {
       name: "Enter a site or an account name.",
     },
   },
+  fill: {
+    fill: "Fill",
+    fillCode: "Fill code",
+    label: (account: string) => `Fill the code for ${account}`,
+    next: (seconds: number) => `Fill next code in ${seconds} s`,
+    waiting: (seconds: number) => `Filling in ${seconds} s…`,
+    problems: {
+      "no-field":
+        "No field for a code found. Click into it on the page, then open 2FA Chest again. Or copy the code.",
+      "not-kept": "The page changed what was filled in. Check it, or copy the code instead.",
+      moved: "The page changed, so nothing was filled. Check its address and try again.",
+      closed: "Chrome does not let extensions fill anything on this page. Copy the code instead.",
+      "other-frame": (site: string) =>
+        `The field seems to be in a part of the page that comes from ${site}. We don't fill there. Copy the code if you trust it.`,
+    },
+  },
   sites: {
     title: "Allowed sites",
-    about:
-      "2FA Chest puts this account first on these sites. Every other address is unknown to it.",
+    about: "Codes are filled only on these addresses, and there this account comes first.",
     address: "Address",
     example: "https://shop.example",
     add: "Add",

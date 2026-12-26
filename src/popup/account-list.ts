@@ -12,7 +12,9 @@ import { icon } from "../ui/icons";
 import { isSameLabel, labelledName, labelsIn, labelTags } from "../ui/labels";
 import { spaceDot, spaceSelect } from "../ui/space";
 import { text } from "../ui/text.en";
-import { timeRing } from "../ui/time-ring";
+import { SOON, timeRing } from "../ui/time-ring";
+import { fillCode } from "./fill";
+import type { OpenPage } from "./open-page";
 
 const words = text.list;
 
@@ -28,7 +30,7 @@ interface Shown {
 
 interface Surroundings {
   /** The open website, if there is one. */
-  site: { origin: string; lookAlike: LookAlike | null } | null;
+  site: (OpenPage & { lookAlike: LookAlike | null }) | null;
   onAdd: (spaceId: string) => void;
   onAllow: () => void;
 }
@@ -106,6 +108,19 @@ export async function accountList(
   const siteOf = (account: AccountView) =>
     site && isOnSite(account) ? text.sites.on(siteLabel(site.origin)) : "";
 
+  const fillFor = (account: AccountView): Fill | null =>
+    site && isOnSite(account)
+      ? async (code) => {
+          problem.textContent = "";
+          const result = await fillCode(site, code);
+          if (result.kind === "filled") return window.close();
+          problem.textContent =
+            result.kind === "other-frame"
+              ? text.fill.problems["other-frame"](siteLabel(result.address))
+              : text.fill.problems[result.kind];
+        }
+      : null;
+
   const draw = () => {
     const query = search.value.trim();
     // The keeper puts the pinned accounts first. A search looks through all of them alike.
@@ -127,7 +142,10 @@ export async function accountList(
     const isFirst = first && (first.pinned || isOnSite(first));
     onLid =
       query === "" && isFirst
-        ? accountOnLid(first, spaceOf(first), labels(first), newCode, siteOf(first))
+        ? accountOnLid(first, spaceOf(first), labels(first), newCode, {
+            site: siteOf(first),
+            fill: fillFor(first),
+          })
         : undefined;
     lid.replaceChildren(...mode, top, ...(onLid ? [onLid.element] : []));
     lid.classList.toggle("has-latch", onLid !== undefined);
@@ -135,7 +153,13 @@ export async function accountList(
       (account) => account.id !== onLid?.id && matches(account, view, query, workbench),
     );
     const toRow = (account: AccountView) =>
-      accountRow(account, spaceOf(account), labels(account), newCode);
+      accountRow(
+        account,
+        spaceOf(account),
+        labels(account),
+        newCode,
+        query === "" ? fillFor(account) : null,
+      );
     // A search is ordered as the list is, since the user looks for something else.
     const onSite = (query === "" ? found.filter(isOnSite) : []).map(toRow);
     const others = found.filter((each) => query !== "" || !isOnSite(each)).map(toRow);
@@ -235,7 +259,9 @@ export async function accountList(
   const shown = () => (onLid ? [onLid, ...rows] : rows);
   const timer = setInterval(tick, 250);
   // Without a search field, the focus goes to the first thing there is to do.
-  queueMicrotask(() => (page.querySelector("input") ?? add).focus());
+  queueMicrotask(() =>
+    (page.querySelector<HTMLElement>(".latch .fill") ?? page.querySelector("input") ?? add).focus(),
+  );
   return page;
 }
 
@@ -317,6 +343,8 @@ function switcher(spaces: Space[], start: string | null, onChange: (id: string |
   return label;
 }
 
+/** Puts this code into the open page. */
+type Fill = (code: string) => Promise<void>;
 type NewCode = (id: string) => Promise<void>;
 
 /**
@@ -328,13 +356,14 @@ function accountOnLid(
   space: string,
   tags: HTMLElement[],
   newCode: NewCode,
-  site: string,
+  { site, fill }: { site: string; fill: Fill | null },
 ): Shown {
   const code = codeOf(first, "code large");
   const below = h("div", { className: "below" });
   let isCopied = false;
   const another = newCodeButton(first, newCode, "on-lid square");
   const latch = button("", () => use(), "primary");
+  const filling = fill && fillButton(code, fill, "primary fill", text.fill.fillCode);
   const showAction = () => {
     const hasCode = code.current().code !== "";
     isCopied = false;
@@ -343,6 +372,10 @@ function accountOnLid(
     const codeLabel = hasCode ? words.copyLabel : words.newCodeLabel;
     codeCopies.element.setAttribute("aria-label", codeLabel(accountLabel(first)));
     another.hidden = !hasCode || first.type !== "hotp";
+    if (filling) {
+      filling.element.hidden = !hasCode;
+      latch.hidden = hasCode;
+    }
     latch.textContent = hasCode ? words.copyCode : words.newCode;
     const label = hasCode ? words.copyCodeLabel : words.newCodeLabel;
     latch.setAttribute("aria-label", label(accountLabel(first)));
@@ -362,8 +395,8 @@ function accountOnLid(
   );
   const use = () => (code.current().code === "" ? newCode(first.id) : copy());
   const codeCopies = codeButton(code.element, "", () => use());
-  // The latch does the same, so one stop for the Tab key is enough.
-  codeCopies.element.tabIndex = -1;
+  // The latch does the same unless it fills, so one stop for the Tab key is enough.
+  if (!filling) codeCopies.element.tabIndex = -1;
   code.describe(codeCopies.element);
   const element = h(
     "div",
@@ -384,7 +417,7 @@ function accountOnLid(
       ),
       below,
     ),
-    h("div", { className: "latch" }, latch),
+    h("div", { className: "latch" }, ...(filling ? [filling.element] : []), latch),
     heard,
   );
   const update = (fresh: AccountView | undefined) => {
@@ -396,10 +429,58 @@ function accountOnLid(
   const showTime = () => {
     const { soon } = code.showTime();
     showBelow(below, isCopied, soon, code.current().nextCode);
+    filling?.showTime();
   };
   showAction();
   showTime();
   return { id: first.id, element, use, update, showTime };
+}
+
+/**
+ * Fills the code into the open page. A code that is about to end might be refused by the time
+ * the user sends the form, so the next one is waited for instead.
+ */
+function fillButton(
+  code: ReturnType<typeof codeOf>,
+  fill: Fill,
+  className: string,
+  label: string,
+): { element: HTMLElement; showTime: () => void } {
+  const own = text.fill;
+  /** The code that is about to end, while the user waits for the one after it. */
+  let ending: string | null = null;
+  const secondsLeft = () => {
+    const { codeEndsAt, periodSeconds = 0 } = code.current();
+    // With very short periods, there is no better moment to wait for.
+    if (codeEndsAt === null || periodSeconds <= 2 * SOON) return Number.POSITIVE_INFINITY;
+    return Math.ceil((codeEndsAt - Date.now()) / 1000);
+  };
+  const start = async () => {
+    const { code: now } = code.current();
+    if (now === "") return;
+    if (secondsLeft() <= SOON) {
+      ending = now;
+      showTime();
+      return;
+    }
+    element.disabled = true;
+    await fill(now);
+    element.disabled = false;
+  };
+  const showTime = () => {
+    if (ending !== null && ending !== code.current().code) {
+      ending = null;
+      void start();
+    }
+    const seconds = Math.max(0, secondsLeft());
+    const soon = ending === null ? own.next(seconds) : own.waiting(seconds);
+    // In a row there is room for the one word only.
+    const isRow = label === own.fill;
+    setText(element, seconds > SOON || (isRow && ending === null) ? label : isRow ? "…" : soon);
+  };
+  const element = button(label, start, className);
+  element.setAttribute("aria-label", own.label(accountLabel(code.current())));
+  return { element, showTime };
 }
 
 /** The whole row copies the code. Editing is a second button beside it. */
@@ -408,9 +489,11 @@ function accountRow(
   space: string,
   tags: HTMLElement[],
   newCode: NewCode,
+  fill: Fill | null,
 ): Shown {
   const label = tags.length > 0 ? labelledName(first) : accountLabel(first);
   const code = codeOf(first, "code");
+  const filling = fill && fillButton(code, fill, "fill", text.fill.fill);
   const below = h("span", { className: "below" });
   let isCopied = false;
   const copyButton = button("", () => use(), "copy");
@@ -421,6 +504,7 @@ function accountRow(
     const hasCode = code.current().code !== "";
     another.hidden = !hasCode || first.type !== "hotp";
     ask.hidden = hasCode;
+    if (filling) filling.element.hidden = !hasCode;
     symbol.replaceChildren(icon(hasCode ? "copy" : "new"));
     isCopied = false;
     copyButton.classList.remove("copied");
@@ -459,10 +543,19 @@ function accountRow(
   const showTime = () => {
     const { soon } = code.showTime();
     showBelow(below, isCopied, soon, code.current().nextCode);
+    filling?.showTime();
   };
   showAction();
   showTime();
-  const element = h("li", {}, copyButton, another, editButton(first, "edit"), heard);
+  const element = h(
+    "li",
+    {},
+    copyButton,
+    ...(filling ? [filling.element] : []),
+    another,
+    editButton(first, "edit"),
+    heard,
+  );
   return { id: first.id, element, use, update, showTime };
 }
 
