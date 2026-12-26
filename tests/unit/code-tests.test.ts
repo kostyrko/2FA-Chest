@@ -127,6 +127,17 @@ describe("Against the test login", () => {
     expect(await service.codeTest({ id, kind: "view" })).toMatchObject({ active: null, cases: {} });
   });
 
+  it("a screen that only looks does not keep the vault open", async () => {
+    const { service } = extension;
+    await service.codeTest({ id, kind: "open", name: "early" });
+    for (let minute = 0; minute < 4; minute++) {
+      extension.wait(60_000);
+      await service.codeTest({ id, kind: "view" });
+    }
+    extension.wait(60_000);
+    expect(await service.codeTest({ id, kind: "view" }).catch(errorCode)).toBe("locked");
+  });
+
   it("gives out no such codes outside Workbench", async () => {
     const { service } = extension;
     await service.setWorkbench({ on: false });

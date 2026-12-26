@@ -493,7 +493,8 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
 
   codeTest: Handlers<KeeperCommands>["codeTest"] = async (request) => {
     const { id } = request;
-    const { tests, vault } = this.#use();
+    // Looking is not working: the screen asks by itself when a code is due.
+    const { tests, vault } = request.kind === "view" ? this.#required() : this.#use();
     const account = find(vault.data, id);
     const { periodSeconds } = account;
     if (periodSeconds === undefined) throw new InvalidInputError("Only for time-based accounts");
@@ -501,7 +502,9 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const before = tests.get(id) ?? newRun();
     const run = await changedRun(before, request, { ...account, periodSeconds }, now);
     const unlocked = this.#required();
-    unlocked.tests.set(id, run);
+    // The vault was locked and unlocked meanwhile, and a lock ends every test.
+    if (unlocked.tests !== tests) throw new CommandError("locked");
+    tests.set(id, run);
     unlocked.testing = request.kind === "leave" ? null : id;
     return runView(run, periodSeconds, now);
   };

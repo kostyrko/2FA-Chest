@@ -3,6 +3,7 @@ import { accountLabel } from "../core/account";
 import { askProof } from "../locks/ask-proof";
 import type { AccountView, SecretView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
+import { secretCopy } from "../ui/copy-code";
 import { button, h } from "../ui/dom";
 import { showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
@@ -27,10 +28,7 @@ export function showSecret(account: AccountView, onBack: () => void): void {
 }
 
 function reveal(account: AccountView, { secret, link }: SecretView, onBack: () => void): void {
-  const copy = button(words.copy, async () => {
-    await navigator.clipboard.writeText(secret);
-    copy.textContent = words.copied;
-  });
+  const copy = secretCopy(words, () => secret);
   const left = h("p", { className: "quiet" });
   showStep(
     words.title(accountLabel(account)),
@@ -46,7 +44,8 @@ function reveal(account: AccountView, { secret, link }: SecretView, onBack: () =
       h("p", { className: "secret" }, (secret.match(/.{1,4}/g) ?? []).join(" ")),
     ),
     left,
-    h("div", { className: "row" }, button(words.hide, onBack, "primary"), copy),
+    h("div", { className: "row" }, button(words.hide, onBack, "primary"), copy.button),
+    copy.note,
   );
   const until = Date.now() + SECONDS * 1000;
   const count = () => {

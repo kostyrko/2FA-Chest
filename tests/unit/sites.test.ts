@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { checkSites, isAllowed, originOf, readAddress, registeredName } from "../../src/core/sites";
+import {
+  checkSites,
+  isAllowed,
+  isUnprotected,
+  originOf,
+  readAddress,
+  registeredName,
+} from "../../src/core/sites";
 
 const site = (origin: string, includeSubdomains = false) => ({ origin, includeSubdomains });
 
@@ -110,4 +117,22 @@ it("refuses sites that make no sense", () => {
   ]) {
     expect(() => checkSites(bad)).toThrow();
   }
+});
+
+it("knows where a code would travel without encryption", () => {
+  const unprotected = [
+    "http://shop.example",
+    "http://192.168.0.7:8080",
+    "http://127.shop.example",
+    "https://shop.example",
+    "http://localhost:3000",
+    "http://app.localhost",
+    "http://127.0.0.1:3000",
+    "http://[::1]:3000",
+  ].filter(isUnprotected);
+  expect(unprotected).toEqual([
+    "http://shop.example",
+    "http://192.168.0.7:8080",
+    "http://127.shop.example",
+  ]);
 });

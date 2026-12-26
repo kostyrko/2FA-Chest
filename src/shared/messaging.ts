@@ -9,6 +9,8 @@ const OWN_ORIGIN = new URL(chrome.runtime.getURL("")).origin;
  */
 export function isOwnContext(sender: chrome.runtime.MessageSender): boolean {
   if (sender.id !== chrome.runtime.id || !sender.url) return false;
+  // Chrome leaves this out for the service worker.
+  if (sender.origin !== undefined && sender.origin !== OWN_ORIGIN) return false;
   return new URL(sender.url).origin === OWN_ORIGIN;
 }
 

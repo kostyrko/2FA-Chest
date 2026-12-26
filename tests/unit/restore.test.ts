@@ -205,6 +205,7 @@ test("the content of a hostile file is refused", () => {
     { accounts: [first, first] },
     { accounts: [{ ...first, id: "__proto__" }] },
     { accounts: [{ ...first, id: 5 }] },
+    { accounts: [{ ...first, id: "constructor" }] },
     { accounts: [{ ...first, spaceId: "b" }] },
     { accounts: [{ ...first, digits: 5 }] },
     { accounts: [{ ...first, secret: "not base64" }] },

@@ -1,3 +1,4 @@
+import { secretCopy } from "../ui/copy-code";
 import { button, h } from "../ui/dom";
 import { showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
@@ -24,10 +25,7 @@ export function showRecoveryKey(step: RecoveryKeyStep): void {
   const { key, onSkip } = step;
   const lines = (key.match(/.{1,15}/g) ?? []).map((line) => h("span", {}, line));
   const shown = h("p", { className: "tray recovery-key" }, ...lines);
-  const copy = button(words.copy, async () => {
-    await navigator.clipboard.writeText(key);
-    copy.textContent = words.copied;
-  });
+  const copy = secretCopy(words, () => key);
   const stored = h("input", { type: "checkbox" });
   const problem = h("p", { className: "error" });
   problem.setAttribute("role", "alert");
@@ -57,8 +55,9 @@ export function showRecoveryKey(step: RecoveryKeyStep): void {
       "div",
       { className: "row" },
       button(words.print, () => window.print()),
-      copy,
+      copy.button,
     ),
+    copy.note,
     h("p", {}, h("strong", {}, words.keepAway), words.warning),
     h("label", { className: "check" }, stored, words.stored),
     problem,

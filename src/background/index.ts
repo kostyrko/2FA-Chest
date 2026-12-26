@@ -37,6 +37,11 @@ chrome.commands.onCommand.addListener((command) => {
   if (command === "lock") void service.lock({});
 });
 
+// On a Mac, Chrome goes on running after its last window was closed.
+chrome.windows.onRemoved.addListener(async () => {
+  if ((await chrome.windows.getAll()).length === 0) await service.lock({});
+});
+
 chrome.idle.onStateChanged.addListener((state) => {
   if (state === "locked") void service.lock({});
 });

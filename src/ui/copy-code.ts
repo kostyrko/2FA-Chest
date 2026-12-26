@@ -26,6 +26,29 @@ export function copying(current: () => string, onCopied: () => void, onOver: () 
   return { heard, copy };
 }
 
+/**
+ * Copies something that opens far more than one code does. It stays in the clipboard, so the
+ * note that appears says how to get it out again.
+ */
+export function secretCopy(
+  { copy, copied }: { copy: string; copied: string },
+  current: () => string,
+  className?: string,
+) {
+  const note = h("p", { className: "quiet" });
+  note.setAttribute("role", "status");
+  const element = button(
+    copy,
+    async () => {
+      await navigator.clipboard.writeText(current());
+      element.textContent = copied;
+      note.textContent = text.inClipboard;
+    },
+    className,
+  );
+  return { button: element, note };
+}
+
 /** A code on screen as a button, so that clicking the code itself does something. */
 export function codeButton(code: HTMLElement, label: string, onClick: () => unknown) {
   const symbol = h("span", {}, icon("copy"));

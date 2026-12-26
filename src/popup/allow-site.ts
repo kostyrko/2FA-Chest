@@ -1,5 +1,5 @@
 import { accountLabel } from "../core/account";
-import { MOST_SITES } from "../core/sites";
+import { isUnprotected, MOST_SITES } from "../core/sites";
 import { comparableName } from "../core/spaces";
 import { CommandError } from "../shared/errors";
 import type { AccountView, VaultView } from "../shared/messages";
@@ -80,6 +80,7 @@ export function allowSite(
       h("p", {}, words.confirm(accountLabel(account))),
       fullAddress(origin),
       h("p", {}, words.trust),
+      ...(isUnprotected(origin) ? [h("p", {}, h("strong", {}, text.sites.unprotected))] : []),
       problem,
       allow,
     );
