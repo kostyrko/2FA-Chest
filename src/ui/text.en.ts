@@ -225,7 +225,6 @@ export const text = {
     confirm: {
       title: (account: string) => `Delete ${account}?`,
       text: "The site may still ask for this code when you log in. First turn off 2FA there, or make sure that you have another way in.",
-      noUndo: "You can't undo this yet.",
       keep: "Keep it",
       delete: "Delete",
     },
@@ -289,8 +288,7 @@ export const text = {
         : `It has ${accounts} accounts. What should happen to them?`,
     keepAccounts: "Move to this space:",
     dropAccounts: (accounts: number) => (accounts === 1 ? "Delete it too" : "Delete them too"),
-    dropWarning:
-      "You can't undo this yet. The sites may still ask for these codes, so first turn off 2FA there.",
+    dropWarning: "The sites may still ask for these codes, so first turn off 2FA there.",
     deleted: (name: string) => `${name} was deleted.`,
     problems: {
       empty: "Enter a name.",
@@ -430,7 +428,6 @@ export const text = {
         accounts === 1
           ? "This account will be deleted:"
           : `These ${accounts} accounts will be deleted:`,
-      noUndo: "You can't undo this yet.",
       keep: "Keep my vault",
       confirm: "Replace",
     },
@@ -452,6 +449,43 @@ export const text = {
         "If a site rejects a code that you ask for with “New code”, ask for another one. Codes may have been used since the backup was made.",
       keep: "Keep the file and its passphrase. You can use them again.",
     },
+  },
+  undo: {
+    title: "Earlier versions",
+    about:
+      "2FA Chest keeps your last ten changes. You can go back to how your vault was before one of them. All later changes are undone too, and going back can itself be undone.",
+    none: "There is nothing to undo.",
+    actions: {
+      create: () => "Vault created",
+      "add-account": (subject: string) => `Added ${subject}`,
+      "edit-account": (subject: string) => `Changed ${subject}`,
+      "delete-account": (subject: string) => `Deleted ${subject}`,
+      "move-accounts": (subject: string) => `Moved accounts to ${subject}`,
+      "add-space": (subject: string) => `Created the space ${subject}`,
+      "edit-space": (subject: string) => `Changed the space ${subject}`,
+      "order-space": (subject: string) => `Moved the space ${subject}`,
+      "delete-space": (subject: string) => `Deleted the space ${subject}`,
+      restore: () => "Restored a backup",
+      undo: (subject: string) => `Went back to ${subject}`,
+    },
+    back: "Go back to before this",
+    backLabel: (change: string) => `Go back to before: ${change}`,
+    done: "Your vault is as it was before.",
+    changed: "Your vault was changed since. Look at the list again.",
+    deletedTitle: "Deleted accounts",
+    deletedText:
+      "These are still in earlier versions, so you can get them back. They go after ten more changes, or when you remove them for good.",
+    remove: "Remove for good",
+    removeLabel: (account: string) => `Remove ${account} for good`,
+    confirm: {
+      title: (account: string) => `Remove ${account} for good?`,
+      text: "It is removed from all earlier versions, and going back won't bring it back. Only its name may stay in the list of changes for a while. Your backup files are not changed.",
+      keep: "Keep it",
+    },
+    removed: (account: string) => `${account} was removed for good.`,
+    now: "Undo",
+    undone: "Undone. Your vault is as it was before.",
+    see: "See earlier versions",
   },
   settings: {
     title: "Settings",

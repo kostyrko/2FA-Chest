@@ -9,6 +9,7 @@ import { icon } from "../ui/icons";
 import { spaceDot, spaceSelect } from "../ui/space";
 import { pageFrame } from "../ui/steps";
 import { text } from "../ui/text.en";
+import { undoLast } from "../ui/undo-last";
 import { runVaultPage, show } from "../ui/vault-page";
 
 const words = text.spaces;
@@ -38,7 +39,7 @@ function alertLine() {
   return problem;
 }
 
-async function showList(done = "", focusOn = ""): Promise<void> {
+async function showList(done = "", focusOn = "", undo: Node[] = []): Promise<void> {
   const view = await askBackground("view", {});
   const { spaces } = view;
   const status = h("p", { className: "saved" });
@@ -90,6 +91,7 @@ async function showList(done = "", focusOn = ""): Promise<void> {
       "",
       h("p", {}, words.about),
       status,
+      ...undo,
       problem,
       h("ul", { className: "spaces" }, ...items),
       h(
@@ -300,7 +302,11 @@ function askDelete(space: Space, view: VaultView): void {
     onConfirm: async () => {
       const moveTo = count > 0 && drop.checked ? null : target.value;
       const problem = await change({ kind: "delete", id: space.id, moveTo });
-      if (problem === undefined) await showList(words.deleted(space.name));
+      if (problem === undefined) {
+        // Once undone, the list has the space again.
+        const undo = await undoLast(() => showList(text.undo.undone));
+        await showList(words.deleted(space.name), "", [undo]);
+      }
       return problem;
     },
   });

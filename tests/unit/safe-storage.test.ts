@@ -108,6 +108,62 @@ describe("closing the browser at any step leaves a complete old or new version",
   });
 });
 
+describe("rewriting the undo copies", () => {
+  /** Drops the copy "v2" and marks the others. */
+  const rewrite = (storage: SafeStorage) =>
+    storage.rewriteUndo(
+      async ({ content }) => {
+        const old = (content as { content: string }).content;
+        return old === "v2" ? undefined : { marked: old };
+      },
+      async (stored) => expect(stored).toHaveProperty("marked"),
+    );
+  const copiesOf = async (storage: SafeStorage) =>
+    Promise.all((await storage.undoVersions()).map(async (each) => storage.readUndo(each)));
+
+  test.each(["before", "after"])("stopping %s any write leaves all or none", async (moment) => {
+    const counting = await filled(4);
+    await rewrite(counting.storage);
+    const total = counting.area.writes;
+    const outcomes = new Set<string>();
+    for (let stopAt = 1; stopAt <= total; stopAt++) {
+      const { area, storage } = await filled(4);
+      let stopped = false;
+      area.onWrite = (count, apply) => {
+        if (stopped) throw new Error("closed");
+        stopped = count === stopAt;
+        if (!stopped || moment === "after") apply();
+        if (stopped) throw new Error("closed");
+      };
+      await rewrite(storage).catch(() => {});
+      area.onWrite = (_, apply) => apply();
+      const restarted = new SafeStorage(area);
+      await restarted.tidy();
+      const copies = (await copiesOf(restarted)).map(({ content }) =>
+        Object.values(content as object).join(" "),
+      );
+      outcomes.add(copies.join());
+      expect(await contentOf(restarted, "vault")).toBe("v4");
+      expect(recordKeys(area)).toHaveLength(copies.length + 2);
+      await restarted.save([change("vault", "later")]);
+    }
+    expect([...outcomes]).toEqual(["v3 3,v2 2,v1 1", "v3,v1"]);
+  });
+
+  test("a failure changes nothing", async () => {
+    const { area, storage } = await filled(3);
+    const before = structuredClone(area.data);
+    const failing = storage.rewriteUndo(
+      async () => "x",
+      async () => {
+        throw new Error("not what was written");
+      },
+    );
+    await expect(failing).rejects.toThrow(NotSavedError);
+    expect(area.data).toEqual(before);
+  });
+});
+
 describe("a failed save is reported and changes nothing", () => {
   test.each([1, 2, 3])("when write %i fails", async (failing) => {
     const { area, storage } = await filled();

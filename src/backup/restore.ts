@@ -7,6 +7,7 @@ import { confirmDanger } from "../ui/confirm";
 import { button, h } from "../ui/dom";
 import { showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
+import { undoLast } from "../ui/undo-last";
 import { runVaultPage } from "../ui/vault-page";
 import { fileForm } from "./file-form";
 
@@ -63,7 +64,6 @@ function showPreview(preview: RestorePreview, isEmpty: boolean): void {
         ...(lost.length > 0
           ? [h("p", {}, h("strong", {}, words.confirm.lost(lost.length))), names(lost)]
           : []),
-        h("p", {}, words.confirm.noUndo),
       ],
       keep: words.confirm.keep,
       confirm: words.confirm.confirm,
@@ -99,10 +99,13 @@ function showPreview(preview: RestorePreview, isEmpty: boolean): void {
       const result = await askBackground("restore", choice);
       const { accounts } = await askBackground("view", {});
       const hasCounted = accounts.some(({ type }) => type === "hotp");
+      const undo = await undoLast();
       const isMerge = choice.mode === "merge";
       showDone(
         isMerge ? words.done.merged(result.added, result.changed) : words.done.replaced,
         hasCounted,
+        // Without a change there is nothing of this restore to undo.
+        isMerge && result.added + result.changed === 0 ? [] : [undo],
       );
     } catch (error) {
       const code = error instanceof CommandError ? error.code : "failed";
@@ -141,13 +144,14 @@ function versions({ id, mine, saved, hasOtherSecret }: RestorePreview["changed"]
   };
 }
 
-function showDone(message: string, hasCounted: boolean): void {
+function showDone(message: string, hasCounted: boolean, undo: Node[]): void {
   const status = h("p", { className: "saved" }, message);
   status.setAttribute("role", "status");
   showStep(
     words.done.title,
     "",
     status,
+    ...undo,
     ...(hasCounted ? [h("p", {}, words.done.counted)] : []),
     h("p", {}, words.done.keep),
     h("div", { className: "row" }, toSettings(text.backup.toSettings)),
