@@ -28,7 +28,7 @@ export async function accountList(
 ): Promise<HTMLElement> {
   let view: VaultView = await askBackground("view", {});
   const { spaces } = view;
-  const { lastSpace } = await askBackground("state", {});
+  const { lastSpace, hasPassword, passkey } = await askBackground("state", {});
   // Null shows all spaces, as it does when the last one was deleted.
   let chosen = spaces.find(({ id }) => id === lastSpace)?.id ?? null;
   const search = h("input", { type: "search", placeholder: words.search, spellcheck: false });
@@ -56,7 +56,8 @@ export async function accountList(
       : h("strong", {}, text.appName),
     h("span", { className: "spacer" }),
     settings,
-    lock,
+    // Without a password or passkey, there is nothing to lock it with.
+    ...(hasPassword || passkey ? [lock] : []),
   );
   let onLid: Shown | undefined;
   let rows: Shown[] = [];

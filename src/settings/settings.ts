@@ -1,12 +1,14 @@
 import { newRecoveryKey } from "../core/recovery-key";
-import { askPassword, messageFor } from "../locks/ask-password";
+import { askProof, messageFor } from "../locks/ask-proof";
 import { choosePassword } from "../locks/choose-password";
+import { showMakePasskey, showNoPassword } from "../locks/no-password";
 import { showRecoveryKey } from "../locks/show-recovery-key";
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
+import type { ChangeLocksRequest, Proof, StateView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { button, h } from "../ui/dom";
-import { makePasskey, PasskeyError, passkeySystem } from "../ui/passkey";
+import { type PasskeySystem, passkeyName, passkeySystem } from "../ui/passkey";
 import { pageFrame, showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
 import { runVaultPage, show } from "../ui/vault-page";
@@ -23,8 +25,11 @@ type Section = "locking" | "password" | "key" | "passkey";
 async function showSettings(done?: { section: Section; message: string }): Promise<void> {
   // A finished change is not an interrupted one, even if the vault is locked right now.
   if (done) underWay = false;
-  const { vault, autoLockMinutes, hasRecoveryKey, passkey } = await askBackground("state", {});
+  const state = await askBackground("state", {});
+  const { vault, autoLockMinutes, hasPassword, passkey } = state;
+  const isOpen = !hasPassword && !passkey;
   const system = await passkeySystem();
+  const name = await passkeyName();
   // The page asks for the password then, and must not be replaced.
   if (vault !== "unlocked") return;
   const interrupted = underWay;
@@ -43,7 +48,12 @@ async function showSettings(done?: { section: Section; message: string }): Promi
       words.title,
       "",
       ...(interrupted ? [notice] : []),
-      section(words.locking, ...autoLock(autoLockMinutes, saved("locking"))),
+      isOpen
+        ? section(
+            words.open.title,
+            h("p", {}, h("strong", {}, text.noPassword.danger), ` ${words.open.text}`),
+          )
+        : section(words.locking, ...autoLock(autoLockMinutes, saved("locking"))),
       section(
         text.spaces.title,
         h("p", {}, text.spaces.about),
@@ -57,12 +67,25 @@ async function showSettings(done?: { section: Section; message: string }): Promi
       ),
       section(
         words.password.title,
-        h("p", {}, words.password.text),
+        h(
+          "p",
+          {},
+          hasPassword
+            ? words.password.text
+            : passkey
+              ? words.password.noneWithPasskey(name)
+              : words.password.none,
+        ),
         saved("password"),
         h(
           "div",
           { className: "row" },
-          button(words.password.change, () => changePassword(hasRecoveryKey)),
+          button(hasPassword ? words.password.change : words.password.add, () =>
+            changePassword(state),
+          ),
+          ...(hasPassword
+            ? [button(words.password.remove, () => removePassword(state, name), "danger")]
+            : []),
         ),
       ),
       // Once on, it can be turned off anywhere.
@@ -70,25 +93,28 @@ async function showSettings(done?: { section: Section; message: string }): Promi
         ? [
             section(
               system?.name ?? text.passkey.make.title,
-              ...passkeySection(system, passkey !== null, saved("passkey")),
+              ...passkeySection(system, state, saved("passkey")),
             ),
           ]
         : []),
-      section(
-        words.key.title,
-        h("p", {}, hasRecoveryKey ? words.key.has : words.key.none),
-        saved("key"),
-        h(
-          "div",
-          { className: "row" },
-          button(hasRecoveryKey ? words.key.replace : words.key.make, () =>
-            changeKey(hasRecoveryKey),
-          ),
-          ...(hasRecoveryKey ? [button(words.key.off, turnKeyOff, "danger")] : []),
-        ),
-      ),
+      // Without any lock, there is nothing to recover.
+      ...(isOpen ? [] : [section(words.key.title, ...keySection(state, saved("key")))]),
     ),
   );
+}
+
+function keySection({ hasPassword, hasRecoveryKey }: StateView, status: HTMLElement): Node[] {
+  const own = words.key;
+  return [
+    h("p", {}, !hasRecoveryKey ? own.none : hasPassword ? own.has : own.hasOnlyPasskey),
+    status,
+    h(
+      "div",
+      { className: "row" },
+      button(hasRecoveryKey ? own.replace : own.make, () => changeKey(hasRecoveryKey)),
+      ...(hasRecoveryKey && hasPassword ? [button(own.off, turnKeyOff, "danger")] : []),
+    ),
+  ];
 }
 
 const section = (title: string, ...content: Node[]) =>
@@ -120,36 +146,36 @@ function autoLock(now: number, status: HTMLElement): Node[] {
   return [
     h("label", { className: "field" }, words.autoLock, choice),
     h("p", { className: "quiet" }, words.always),
+    h("p", {}, words.danger),
     status,
     problem,
   ];
 }
 
 const lockLater = (minutes: number) =>
-  askPassword({
+  void askProof({
     title: words.later.title,
     explanation: words.later.text,
     confirm: words.later.confirm(words.minutes(minutes)),
     onBack: goBack,
-    onPassword: async (password) => {
-      await askBackground("setAutoLock", { minutes, password });
+    onProof: async (proof) => {
+      await askBackground("setAutoLock", { minutes, ...proof });
       await showSettings({ section: "locking", message: words.saved });
     },
   });
 
-function changePassword(hasRecoveryKey: boolean): void {
+function changePassword(state: StateView): void {
   underWay = true;
-  askPassword({
-    title: words.password.change,
+  void askProof({
+    title: state.hasPassword ? words.password.change : words.password.add,
     onBack: goBack,
-    onPassword: async (password) => {
+    onProof: async (proof) => {
       // Checked now, so that nobody chooses a new password for nothing.
-      await askBackground("checkPassword", { password });
+      await askBackground("checkProof", proof);
       choosePassword({
         corner: "",
         intro: () => [],
-        onChosen: (newPassword, onBack) =>
-          savePassword({ password, newPassword }, hasRecoveryKey, onBack),
+        onChosen: (newPassword, onBack) => savePassword({ ...proof, newPassword }, state, onBack),
       });
     },
   });
@@ -157,22 +183,23 @@ function changePassword(hasRecoveryKey: boolean): void {
 
 /** Nothing has changed before this step, so that a suggested passphrase can be stored first. */
 function savePassword(
-  request: { password: string; newPassword: string },
-  hasRecoveryKey: boolean,
+  request: ChangeLocksRequest,
+  { hasPassword, hasRecoveryKey }: StateView,
   onBack: () => void,
 ): void {
+  const own = words.password;
   const stored = h("input", { type: "checkbox" });
   const problem = h("p", { className: "error" });
   problem.setAttribute("role", "alert");
   const back = button(text.ask.back, onBack);
   const save = button(
-    words.password.confirm,
+    hasPassword ? own.confirm : own.addConfirm,
     async () => {
       save.disabled = back.disabled = stored.disabled = true;
       problem.textContent = "";
       try {
         await askBackground("changeLocks", request);
-        await showSettings({ section: "password", message: words.password.done });
+        await showSettings({ section: "password", message: hasPassword ? own.done : own.added });
       } catch (error) {
         problem.textContent = messageFor(error);
         save.disabled = back.disabled = stored.disabled = false;
@@ -187,7 +214,7 @@ function savePassword(
   showStep(
     words.password.final,
     "",
-    h("p", {}, words.password.effect),
+    h("p", {}, hasPassword ? own.effect : own.addEffect),
     ...(hasRecoveryKey ? [h("p", {}, words.password.keepsKey)] : []),
     h("label", { className: "check" }, stored, text.setup.know.stored),
     problem,
@@ -197,11 +224,11 @@ function savePassword(
 
 function changeKey(hadOne: boolean): void {
   underWay = true;
-  askPassword({
+  void askProof({
     title: hadOne ? words.key.replace : words.key.make,
     onBack: goBack,
-    onPassword: async (password) => {
-      await askBackground("checkPassword", { password });
+    onProof: async (proof) => {
+      await askBackground("checkProof", proof);
       const key = await newRecoveryKey();
       showRecoveryKey({
         corner: "",
@@ -211,7 +238,7 @@ function changeKey(hadOne: boolean): void {
         onBack: goBack,
         onStored: async () => {
           try {
-            await askBackground("changeLocks", { password, newRecoveryKey: key });
+            await askBackground("changeLocks", { ...proof, newRecoveryKey: key });
             await showSettings({ section: "key", message: words.key.made });
             return undefined;
           } catch (error) {
@@ -224,98 +251,160 @@ function changeKey(hadOne: boolean): void {
 }
 
 const turnKeyOff = () =>
-  askPassword({
+  void askProof({
     title: words.key.offTitle,
     explanation: words.key.offText,
     confirm: words.key.off,
     isDangerous: true,
     onBack: goBack,
-    onPassword: async (password) => {
-      await askBackground("changeLocks", { password, newRecoveryKey: null });
+    onProof: async (proof) => {
+      await askBackground("changeLocks", { ...proof, newRecoveryKey: null });
       await showSettings({ section: "key", message: words.key.offDone });
     },
   });
 
-type System = Awaited<ReturnType<typeof passkeySystem>>;
+function removePassword(state: StateView, name: string): void {
+  underWay = true;
+  const own = words.password;
+  const { passkey, hasRecoveryKey } = state;
+  const isLastStep = passkey !== null && hasRecoveryKey;
+  void askProof({
+    title: own.remove,
+    ...(isLastStep
+      ? { explanation: own.removeText(name), confirm: own.remove, isDangerous: true }
+      : {}),
+    onBack: goBack,
+    onProof: async (proof) => {
+      if (isLastStep) return saveWithoutPassword(proof);
+      await askBackground("checkProof", proof);
+      if (passkey) return keyBeforePasskeyOnly(proof, name, goBack);
+      await withoutLocks(state, proof, name, true);
+    },
+  });
+}
 
-function passkeySection(system: System, isOn: boolean, status: HTMLElement): Node[] {
+async function saveWithoutPassword(request: ChangeLocksRequest): Promise<void> {
+  await askBackground("changeLocks", { ...request, newPassword: null });
+  await showSettings({ section: "password", message: words.password.removed });
+}
+
+/** If the passkey is lost, a recovery key is the only way back, so there must be one. */
+async function keyBeforePasskeyOnly(
+  request: ChangeLocksRequest,
+  passkeyName: string,
+  onBack: () => void,
+): Promise<void> {
+  const key = await newRecoveryKey();
+  showRecoveryKey({
+    corner: "",
+    intro: () => [],
+    key,
+    passkeyName,
+    nextLabel: words.key.save,
+    onBack,
+    onStored: async () => {
+      try {
+        const locks = { ...request, newPassword: null, newRecoveryKey: key };
+        await askBackground("changeLocks", locks);
+        const message = text.passkey.on(passkeyName);
+        await showSettings({ section: "passkey", message });
+        return undefined;
+      } catch (error) {
+        return messageFor(error);
+      }
+    },
+  });
+}
+
+/** With the passkey turned off, or without one, nothing locks the vault any more. */
+async function withoutLocks(
+  state: StateView,
+  proof: Proof,
+  name: string,
+  offersPasskey: boolean,
+): Promise<void> {
+  const again = () => void withoutLocks(state, proof, name, offersPasskey);
+  const { hasRecoveryKey } = state;
+  showNoPassword({
+    corner: "",
+    system: offersPasskey ? await passkeySystem() : null,
+    losesKey: hasRecoveryKey,
+    onPasskey: () =>
+      showMakePasskey({
+        corner: "",
+        onMade: (newPasskey) =>
+          hasRecoveryKey
+            ? saveWithoutPassword({ ...proof, newPasskey })
+            : keyBeforePasskeyOnly({ ...proof, newPasskey }, name, again),
+        onBack: again,
+      }),
+    onNoLocks: async () => {
+      await askBackground("changeLocks", { ...proof, noLocks: true });
+      await showSettings({ section: "password", message: words.password.opened });
+    },
+    onBack: goBack,
+  });
+}
+
+function passkeySection(
+  system: PasskeySystem | null,
+  state: StateView,
+  status: HTMLElement,
+): Node[] {
   const own = text.passkey;
   const name = system?.name ?? own.other;
+  const { hasPassword, passkey } = state;
+  const about = hasPassword ? own.about(name) : own.aboutAlone(name);
+  const isOn = hasPassword ? own.isOn(name) : own.isOnAlone(name);
   return [
-    h("p", {}, isOn ? own.isOn(name) : own.about(name)),
+    h("p", {}, passkey ? isOn : about),
     ...(system?.isBeta ? [h("p", { className: "quiet" }, own.beta)] : []),
     status,
     h(
       "div",
       { className: "row" },
-      isOn
-        ? button(own.turnOff, () => turnPasskeyOff(name), "danger")
-        : button(own.turnOn(name), () => turnPasskeyOn(name)),
+      passkey
+        ? button(own.turnOff, () => turnPasskeyOff(state, name), "danger")
+        : button(own.turnOn(name), () => turnPasskeyOn(state, name)),
     ),
   ];
 }
 
-function turnPasskeyOn(name: string): void {
+function turnPasskeyOn({ hasPassword }: StateView, name: string): void {
   underWay = true;
-  askPassword({
+  void askProof({
     title: text.passkey.turnOn(name),
     onBack: goBack,
-    onPassword: async (password) => {
-      await askBackground("checkPassword", { password });
-      showMakePasskey(name, password);
+    onProof: async (proof) => {
+      await askBackground("checkProof", proof);
+      showMakePasskey({
+        corner: "",
+        onBack: goBack,
+        onMade: async (newPasskey) => {
+          const request = { ...proof, newPasskey };
+          if (!hasPassword) return keyBeforePasskeyOnly(request, name, goBack);
+          await askBackground("changeLocks", request);
+          await showSettings({ section: "passkey", message: text.passkey.on(name) });
+        },
+      });
     },
   });
 }
 
-/** The option is saved only after the new passkey was used once and gave its secret. */
-function showMakePasskey(name: string, password: string): void {
+function turnPasskeyOff(state: StateView, name: string): void {
   const own = text.passkey;
-  const problem = h("p", { className: "error" });
-  problem.setAttribute("role", "alert");
-  const back = button(text.ask.back, goBack);
-  const make = button(
-    own.make.start,
-    async () => {
-      make.disabled = back.disabled = true;
-      make.textContent = own.waiting;
-      problem.textContent = "";
-      try {
-        const newPasskey = await makePasskey();
-        // The vault may have been locked meanwhile, and its page shows that.
-        if (!make.isConnected) return;
-        await askBackground("changeLocks", { password, newPasskey });
-        await showSettings({ section: "passkey", message: own.on(name) });
-      } catch (error) {
-        problem.textContent =
-          error instanceof PasskeyError ? own.problems[error.problem] : messageFor(error);
-        make.disabled = back.disabled = false;
-        make.textContent = own.make.again;
-      }
-    },
-    "primary",
-  );
-  showStep(
-    own.make.title,
-    "",
-    h("p", {}, own.make.steps),
-    h("p", {}, own.make.synced),
-    problem,
-    h("div", { className: "row" }, make, back),
-  );
-}
-
-const turnPasskeyOff = (name: string) =>
-  askPassword({
-    title: text.passkey.offTitle(name),
-    explanation: text.passkey.offText,
-    confirm: text.passkey.turnOff,
-    isDangerous: true,
+  const { hasPassword } = state;
+  void askProof({
+    title: own.offTitle(name),
+    ...(hasPassword ? { explanation: own.offText, confirm: own.turnOff, isDangerous: true } : {}),
     onBack: goBack,
-    onPassword: async (password) => {
-      await askBackground("changeLocks", { password, newPasskey: null });
-      await showSettings({ section: "passkey", message: text.passkey.offDone });
+    onProof: async (proof) => {
+      if (!hasPassword) return withoutLocks(state, proof, name, false);
+      await askBackground("changeLocks", { ...proof, newPasskey: null });
+      await showSettings({ section: "passkey", message: own.offDone });
     },
   });
+}
 
 runVaultPage({
   onOpen: () => showSettings(),

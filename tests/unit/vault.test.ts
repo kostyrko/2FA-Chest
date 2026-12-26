@@ -651,13 +651,13 @@ describe("settings", () => {
     const { service } = extension;
     const before = structuredClone(extension.area.data);
     const changes = () => [
-      () => service.checkPassword({ password: WRONG }),
+      () => service.checkProof({ password: WRONG }),
       () => service.changeLocks({ password: WRONG, newPassword: NEW }),
       () => service.setAutoLock({ minutes: 60, password: WRONG }),
     ];
     for (const change of changes()) expect(await codeOf(change())).toBe("wrong-password");
     // These were three wrong passwords, so the right one has to wait as well.
-    expect(await codeOf(service.checkPassword({ password: PASSWORD }))).toBe("wait");
+    expect(await codeOf(service.checkProof({ password: PASSWORD }))).toBe("wait");
     expect((await service.state({})).waitUntil).not.toBeNull();
     await extension.device.setAttempts({ wrong: 0, at: 0 });
 
@@ -1004,5 +1004,113 @@ describe("a passkey", () => {
     await service.unlockWithPasskey({ secret });
     await service.lock({});
     expect(await codeOf(service.unlock({ password: PASSWORD }))).toBe("wait");
+  });
+});
+
+describe("without a password", () => {
+  const recoveryKey = newRecoveryKey();
+  const passkey = {
+    credentialId: toBase64(randomBytes(20)),
+    question: toBase64(randomBytes(32)),
+    secret: toBase64(randomBytes(32)),
+  };
+  const { secret, ...place } = passkey;
+  const HOUR = 60 * MINUTE;
+
+  test("a vault without locks never locks, and opens by itself", async () => {
+    const { service } = extension;
+    expect(await codeOf(service.setup({}))).toBe("invalid");
+    expect(await service.state({})).toMatchObject({ vault: "none" });
+    await service.setup({ noLocks: true });
+    const id = await extension.add();
+    await service.lock({});
+    extension.wait(24 * HOUR);
+    expect(extension.notices).toBe(0);
+    expect(await service.state({})).toMatchObject({
+      ...{ vault: "unlocked", hasPassword: false, passkey: null, isPasswordDue: false },
+    });
+    expect(await service.showSecret({ id })).toHaveProperty("secret");
+    // As after a restart of Chrome.
+    extension.keeper = extension.newKeeper();
+    extension.service = extension.newService();
+    expect((await extension.service.view({})).accounts).toHaveLength(1);
+    expect(await codeOf(extension.service.setAutoLock({ minutes: 1 }))).toBe("invalid");
+  });
+
+  test("a password added later locks everything with a new key", async () => {
+    const { service, area } = extension;
+    await service.setup({ noLocks: true });
+    await extension.add();
+    await extension.add();
+    const storage = new SafeStorage(area);
+    expect(await storage.undoVersions()).toHaveLength(2);
+    const before = (await storage.read("header"))?.content as { open: { key: string } };
+    await service.changeLocks({ newPassword: PASSWORD });
+    // Nothing that is still stored opens with the key that lay open.
+    expect(await storage.undoVersions()).toHaveLength(0);
+    expect(JSON.stringify(await area.get(null))).not.toContain(before.open.key);
+    expect((await service.view({})).accounts).toHaveLength(2);
+    await extension.add();
+    extension.wait(6 * MINUTE);
+    expect(await service.state({})).toMatchObject({ vault: "locked", hasPassword: true });
+    await service.unlock({ password: PASSWORD });
+    expect((await service.view({})).accounts).toHaveLength(3);
+  });
+
+  test("a change of locks that can't be saved leaves the open vault as it was", async () => {
+    const { service, area } = extension;
+    await service.setup({ noLocks: true });
+    await extension.add();
+    const set = area.set.bind(area);
+    area.set = async (items) => {
+      if ("pointer" in items) throw new Error("No space");
+      return set(items);
+    };
+    expect(await codeOf(service.changeLocks({ newPassword: PASSWORD }))).toBe("not-saved");
+    area.set = set;
+    await extension.add();
+    extension.keeper = extension.newKeeper();
+    extension.service = extension.newService();
+    expect(await extension.service.state({})).toMatchObject({ hasPassword: false });
+    expect((await extension.service.view({})).accounts).toHaveLength(2);
+  });
+
+  test("the password is removed only with the password", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD, recoveryKey: await recoveryKey });
+    await extension.add();
+    expect(await codeOf(service.changeLocks({ noLocks: true }))).toBe("password-needed");
+    expect(await codeOf(service.changeLocks({ password: PASSWORD, newPassword: null }))).toBe(
+      "invalid",
+    );
+    await service.changeLocks({ password: PASSWORD, noLocks: true });
+    expect(await service.state({})).toMatchObject({ hasPassword: false, hasRecoveryKey: false });
+    extension.wait(24 * HOUR);
+    expect((await service.view({})).accounts).toHaveLength(1);
+  });
+
+  test("a passkey alone unlocks and confirms, and needs a recovery key", async () => {
+    const { service } = extension;
+    expect(await codeOf(service.setup({ passkey }))).toBe("invalid");
+    const key = await recoveryKey;
+    await service.setup({ passkey, recoveryKey: key });
+    const id = await extension.add();
+    expect(await service.state({})).toMatchObject({ hasPassword: false, passkey: place });
+    expect(await codeOf(service.showSecret({ id }))).not.toBe("no error");
+    expect(await service.showSecret({ id, passkeySecret: secret })).toHaveProperty("secret");
+    expect(await codeOf(service.setAutoLock({ minutes: 60 }))).toBe("password-needed");
+    await service.setAutoLock({ minutes: 60, passkeySecret: secret });
+
+    await service.lock({});
+    expect(await service.state({})).toMatchObject({ vault: "locked", isPasswordDue: false });
+    expect(await codeOf(service.unlock({ password: PASSWORD }))).toBe("wrong-password");
+    await service.unlockWithPasskey({ secret });
+    await service.lock({});
+    await service.recover({
+      ...{ recoveryKey: key, newPassword: PASSWORD, newRecoveryKey: await newRecoveryKey() },
+    });
+    expect(await service.state({})).toMatchObject({ vault: "unlocked", hasPassword: true });
+    // With a password, a fingerprint is no longer enough.
+    expect(await codeOf(service.showSecret({ id, passkeySecret: secret }))).toBe("password-needed");
   });
 });

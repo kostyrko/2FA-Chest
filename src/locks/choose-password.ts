@@ -12,6 +12,8 @@ export interface PasswordStep {
   intro: () => Node[];
   /** `goBack` returns to this choice as it was left. */
   onChosen: (password: string, goBack: () => void) => void;
+  /** Left out where going on without a password makes no sense. */
+  onWithout?: (goBack: () => void) => void;
 }
 
 /** Offers a random passphrase, or lets the user type a password that is hard to guess. */
@@ -55,6 +57,9 @@ export function choosePassword(step: PasswordStep, suggestion = suggestPassphras
     ),
     button(own.useOwn, () => typePassword(step), "link"),
     h("div", {}, next),
+    ...(step.onWithout
+      ? [button(own.without, () => step.onWithout?.(() => choosePassword(step)), "link")]
+      : []),
   );
 }
 

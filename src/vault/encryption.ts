@@ -56,10 +56,19 @@ export interface PasskeyPlace {
   question: string;
 }
 
+/** No lock at all: the vault key itself, for a user who chose to have no password. */
+export interface OpenLock {
+  type: "none";
+  key: string;
+}
+
 export interface VaultHeader {
   format: "2fa-chest-vault";
   version: 1;
-  lock: PasswordLock;
+  /** Missing if the user chose to have no password. */
+  lock?: PasswordLock;
+  /** Present only if there is neither a password nor a passkey. Then it is alone. */
+  open?: OpenLock;
   /** Missing if the user chose to have no recovery key. */
   recovery?: RecoveryLock;
   /** Missing unless the user turned it on. */
@@ -174,14 +183,19 @@ async function strongLockKey(
 }
 
 interface Locks {
-  lock: PasswordLock;
+  lock?: PasswordLock | undefined;
+  open?: OpenLock | undefined;
   recovery?: RecoveryLock | undefined;
   passkey?: PasskeyLock | undefined;
 }
 
-async function checksum({ lock, recovery, passkey }: Locks): Promise<string> {
-  const { type, memoryKiB, passes, lanes, salt, nonce, lockedKey } = lock;
-  const parts: unknown[] = [type, memoryKiB, passes, lanes, salt, nonce, lockedKey];
+async function checksum({ lock, open, recovery, passkey }: Locks): Promise<string> {
+  const parts: unknown[] = [];
+  if (lock) {
+    const { type, memoryKiB, passes, lanes, salt, nonce, lockedKey } = lock;
+    parts.push(type, memoryKiB, passes, lanes, salt, nonce, lockedKey);
+  }
+  if (open) parts.push([open.type, open.key]);
   if (recovery) {
     parts.push([recovery.type, recovery.salt, recovery.nonce, recovery.lockedKey]);
   }
@@ -229,14 +243,16 @@ async function lockWithPasskey(vaultKey: Bytes, passkey: NewPasskey): Promise<Pa
   return { type: "passkey-prf", credentialId, question, salt, nonce, lockedKey: data };
 }
 
-async function makeHeader({ lock, recovery, passkey }: Locks): Promise<VaultHeader> {
+async function makeHeader(locks: Locks): Promise<VaultHeader> {
+  const { lock, open, recovery, passkey } = locks;
   return {
     format: "2fa-chest-vault",
     version: 1,
-    lock,
+    ...(lock ? { lock } : {}),
+    ...(open ? { open } : {}),
     ...(recovery ? { recovery } : {}),
     ...(passkey ? { passkey } : {}),
-    checksum: await checksum({ lock, recovery, passkey }),
+    checksum: await checksum(locks),
   };
 }
 
@@ -246,15 +262,23 @@ async function readHeader(value: unknown): Promise<VaultHeader> {
   if (
     header?.format !== "2fa-chest-vault" ||
     header.version !== 1 ||
-    lock?.type !== "argon2id" ||
+    (lock && lock.type !== "argon2id") ||
+    (header.open && header.open.type !== "none") ||
     (header.recovery && header.recovery.type !== "recovery-key") ||
     (header.passkey && header.passkey.type !== "passkey-prf") ||
     header.checksum !== (await checksum(header)) ||
-    !isSafeCost(lock)
+    (lock && !isSafeCost(lock)) ||
+    !hasSoundLocks(header)
   ) {
     throw new DamagedDataError("The vault's header is damaged or of an unknown kind");
   }
   return header;
+}
+
+/** Either everything is open, or something opens the vault that the user can't easily lose. */
+function hasSoundLocks({ lock, open, recovery, passkey }: Locks): boolean {
+  if (open) return !lock && !recovery && !passkey;
+  return Boolean(lock ?? (passkey && recovery));
 }
 
 const PASSKEY_SECRET_BYTES = 32;
@@ -264,8 +288,9 @@ export interface NewPasskey extends PasskeyPlace {
   secret: Bytes;
 }
 
-/** What opens the vault: the password, or one of the others if they were set up. */
-export type Opener = { password: string } | { recoveryKey: Bytes } | { passkeySecret: Bytes };
+/** What opens the vault: the password, one of the others if they were set up, or nothing. */
+export type Opener =
+  { password: string } | { recoveryKey: Bytes } | { passkeySecret: Bytes } | { nothing: true };
 
 /** Callers must overwrite the returned bytes as soon as they have used them. */
 async function openVaultKey(
@@ -273,8 +298,13 @@ async function openVaultKey(
   opener: Opener,
   argon2id: Argon2id,
 ): Promise<Bytes> {
+  if ("nothing" in opener) {
+    if (!header.open) throw new WrongPasswordError("This vault is locked");
+    return fromBase64(header.open.key);
+  }
   if ("password" in opener) {
     const { lock } = header;
+    if (!lock) throw new WrongPasswordError("This vault has no password");
     const key = await passwordKey(opener.password, fromBase64(lock.salt), lock, argon2id);
     try {
       const sealed = { nonce: lock.nonce, data: lock.lockedKey };
@@ -310,21 +340,61 @@ async function openVaultKey(
   }
 }
 
-/** Makes a new random vault key and locks it with the password, and the recovery key if given. */
+export interface NewLocks {
+  /** `null` leaves the vault without a password. */
+  password?: string | null;
+  /** `null` leaves the vault without a recovery key. */
+  recoveryKey?: Bytes | null;
+  /** `null` turns unlocking with a passkey off. */
+  passkey?: NewPasskey | null;
+  /** Must be said, so that no mistake elsewhere leaves a vault open. */
+  noLocks?: true;
+}
+
+export class UnsoundLocksError extends Error {
+  override name = "UnsoundLocksError";
+}
+
+/** Makes a new random vault key and locks it. */
 export async function createVaultKey(
-  password: string,
+  locks: NewLocks,
   argon2id: Argon2id,
   cost: PasswordCost = DEFAULT_COST,
-  recoveryKey?: Bytes,
 ): Promise<{ header: VaultHeader; key: CryptoKey }> {
   const bytes = randomBytes(KEY_BYTES);
   try {
-    const lock = await lockWithPassword(bytes, password, cost, argon2id);
-    const recovery = recoveryKey && (await lockWithRecoveryKey(bytes, recoveryKey));
-    return { header: await makeHeader({ lock, recovery }), key: await importKey(bytes) };
+    return await lockKey(bytes, {}, locks, argon2id, cost);
   } finally {
     bytes.fill(0);
   }
+}
+
+/** Keeps the locks of `before` for which there is no new one. */
+async function lockKey(
+  bytes: Bytes,
+  before: Locks,
+  { password, recoveryKey, passkey, noLocks }: NewLocks,
+  argon2id: Argon2id,
+  cost: PasswordCost,
+): Promise<{ header: VaultHeader; key: CryptoKey }> {
+  const renew = async <New, Lock>(
+    value: New | null | undefined,
+    old: Lock | undefined,
+    make: (value: New) => Promise<Lock>,
+  ) => (value === undefined ? old : value === null ? undefined : make(value));
+  const locks: Locks = noLocks
+    ? { open: { type: "none", key: toBase64(bytes) } }
+    : {
+        lock: await renew(password, before.lock, (each) =>
+          lockWithPassword(bytes, each, cost, argon2id),
+        ),
+        recovery: await renew(recoveryKey, before.recovery, (each) =>
+          lockWithRecoveryKey(bytes, each),
+        ),
+        passkey: await renew(passkey, before.passkey, (each) => lockWithPasskey(bytes, each)),
+      };
+  if (!hasSoundLocks(locks)) throw new UnsoundLocksError("These locks are not enough");
+  return { header: await makeHeader(locks), key: await importKey(bytes) };
 }
 
 export async function unlockVaultKey(
@@ -340,49 +410,37 @@ export async function unlockVaultKey(
   }
 }
 
-export interface NewLocks {
-  password?: string;
-  /** `null` leaves the vault without a recovery key. */
-  recoveryKey?: Bytes | null;
-  /** `null` turns unlocking with a passkey off. */
-  passkey?: NewPasskey | null;
-}
-
 /**
- * Replaces the locks that are given and keeps the others. Everything encrypted with the
- * vault key stays as it is, so there is no moment with half converted accounts.
+ * Replaces the locks that are given and keeps the others. The vault key stays the same, so
+ * there is no moment with half converted accounts. An open vault is the exception: anyone may
+ * have its key already, so it gets a new one, and everything must be encrypted again.
  */
 export async function changeLocks(
   value: unknown,
   opener: Opener,
-  { password, recoveryKey, passkey: newPasskey }: NewLocks,
+  locks: NewLocks,
   argon2id: Argon2id,
-): Promise<{ header: VaultHeader; key: CryptoKey }> {
+  cost: PasswordCost = DEFAULT_COST,
+): Promise<{ header: VaultHeader; key: CryptoKey; isNewKey: boolean }> {
   const before = await readHeader(value);
-  const bytes = await openVaultKey(before, opener, argon2id);
+  const isNewKey = before.open !== undefined;
+  const opened = await openVaultKey(before, opener, argon2id);
+  const bytes = isNewKey ? randomBytes(KEY_BYTES) : opened;
   try {
-    const lock =
-      password === undefined
-        ? before.lock
-        : await lockWithPassword(bytes, password, before.lock, argon2id);
-    const recovery =
-      recoveryKey === undefined
-        ? before.recovery
-        : recoveryKey === null
-          ? undefined
-          : await lockWithRecoveryKey(bytes, recoveryKey);
-    const passkey =
-      newPasskey === undefined
-        ? before.passkey
-        : newPasskey === null
-          ? undefined
-          : await lockWithPasskey(bytes, newPasskey);
-    const header = await makeHeader({ lock, recovery, passkey });
-    return { header, key: await importKey(bytes) };
+    const kept = isNewKey ? {} : before;
+    return { ...(await lockKey(bytes, kept, locks, argon2id, before.lock ?? cost)), isNewKey };
   } finally {
+    opened.fill(0);
     bytes.fill(0);
   }
 }
+
+export const hasPassword = (header: unknown): boolean =>
+  (header as VaultHeader | null)?.lock !== undefined;
+
+/** Whether nothing locks the vault. */
+export const isOpen = (header: unknown): boolean =>
+  (header as VaultHeader | null)?.open !== undefined;
 
 /** Only says whether there is one. A damaged header is reported when it is opened. */
 export const hasRecoveryKey = (header: unknown): boolean =>

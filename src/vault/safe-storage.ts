@@ -99,7 +99,7 @@ export class SafeStorage {
   }
 
   /** Saves all the changes together, or none of them. */
-  save(changes: Change[]): Promise<void> {
+  save(changes: Change[], { dropsUndo = false } = {}): Promise<void> {
     return this.#inTurn(async () => {
       const before = await this.#pointer();
       if (before) this.#requireCurrent(before, await this.#area.get(pointedKeys(before)));
@@ -111,6 +111,7 @@ export class SafeStorage {
 
       const written = names.map((name) => recordKey(name, version));
       const next = this.#nextPointer(before, names, version);
+      if (dropsUndo) next.undo = [];
       try {
         for (const change of changes) {
           const key = recordKey(change.name, version);

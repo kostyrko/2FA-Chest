@@ -15,6 +15,8 @@ export interface RecoveryKeyStep {
   onBack: () => void;
   /** Left out where going on without a key makes no sense. */
   onSkip?: () => void;
+  /** Set if there is no password, only this passkey. Then the key is the only way back. */
+  passkeyName?: string;
 }
 
 /** Shows a new recovery key once. It is not kept anywhere, so the user has to store it. */
@@ -49,7 +51,7 @@ export function showRecoveryKey(step: RecoveryKeyStep): void {
     step.corner,
     ...step.intro(),
     h("p", { className: "print-only" }, words.printed),
-    h("p", {}, words.intro),
+    h("p", {}, step.passkeyName ? words.introPasskey(step.passkeyName) : words.intro),
     shown,
     h(
       "div",

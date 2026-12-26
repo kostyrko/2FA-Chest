@@ -13,6 +13,8 @@ export async function launch(profile: string, extension: string, others: string[
     args: [
       `--disable-extensions-except=${all}`,
       `--load-extension=${all}`,
+      // Larger than the windows, so that they stay where they are put.
+      "--screen-info={1920x1200}",
       // For `openRealPopup`.
       "--enable-unsafe-extension-debugging",
     ],
@@ -40,6 +42,17 @@ export async function openRealPopup(context: BrowserContext, extensionId: string
     id: extensionId,
     targetId: await find("tab", over.url()),
   });
+  return attachToPopup(context, extensionId);
+}
+
+/** The popup that is on screen, or that opens within a moment. */
+export async function attachToPopup(context: BrowserContext, extensionId: string) {
+  const browser = await context.browser()?.newBrowserCDPSession();
+  if (!browser) throw new Error("No connection to the browser");
+  const find = async (type: string, address: string) => {
+    const { targetInfos } = await browser.send("Target.getTargets", { filter: [{ type }] });
+    return targetInfos.find(({ url }) => url === address)?.targetId;
+  };
   const address = `chrome-extension://${extensionId}/popup/popup.html`;
   await expect.poll(() => find("page", address)).toBeDefined();
   const targetId = (await find("page", address)) ?? "";

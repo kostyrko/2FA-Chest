@@ -13,14 +13,14 @@ export class PasskeyError extends Error {
   }
 }
 
-interface SystemWords {
+export interface PasskeySystem {
   /** What the system calls it. */
   name: string;
   isBeta: boolean;
 }
 
 /** What this computer offers, or null. Only systems for which the feature is meant count. */
-export async function passkeySystem(): Promise<SystemWords | null> {
+export async function passkeySystem(): Promise<PasskeySystem | null> {
   // Chrome has this, but TypeScript's list of browser functions does not.
   const { userAgentData } = navigator as Navigator & { userAgentData?: { platform: string } };
   const system = {

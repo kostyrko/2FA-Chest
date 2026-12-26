@@ -1,6 +1,6 @@
 import { encodeQR } from "qr";
 import { accountLabel } from "../core/account";
-import { askPassword } from "../locks/ask-password";
+import { askProof } from "../locks/ask-proof";
 import type { AccountView, SecretView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { button, h } from "../ui/dom";
@@ -12,15 +12,15 @@ const SECONDS = 30;
 /** White modules around the code. Without them, cameras don't find it on a dark page. */
 const BORDER = 4;
 
-/** Asks for the password, then shows the secret for a short time. */
+/** Asks who is there, then shows the secret for a short time. */
 export function showSecret(account: AccountView, onBack: () => void): void {
-  askPassword({
+  void askProof({
     title: words.show,
     explanation: words.explanation,
     confirm: words.confirm,
     onBack,
-    onPassword: async (password) => {
-      const secret = await askBackground("showSecret", { id: account.id, password });
+    onProof: async (proof) => {
+      const secret = await askBackground("showSecret", { id: account.id, ...proof });
       reveal(account, secret, onBack);
     },
   });

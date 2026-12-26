@@ -35,7 +35,8 @@ export function runVaultPage(vaultPage: VaultPage): void {
 
   // Sent by the keeper, whoever locked the vault. What is on screen goes at once.
   chrome.runtime.onMessage.addListener((message: Partial<LockedNotice>) => {
-    if (message.to === "pages" && message.event === "locked") void lockScreen();
+    if (message.to === "pages" && message.event === "locked")
+      lockScreen().catch(() => showProblem(text.errors.other));
   });
 
   // Working in a page keeps the vault open. Looking at it does not.
@@ -66,13 +67,11 @@ async function start(): Promise<void> {
   }
 }
 
-/** What was on screen goes at once. The passkey button may follow a moment later. */
+/** What was on screen goes at once. What unlocks it follows a moment later. */
 async function lockScreen(): Promise<void> {
-  showLocked(null, "");
-  const typed = () => app.querySelector<HTMLInputElement>("input")?.value ?? "";
-  const state = await askBackground("state", {});
-  const name = await passkeyName();
-  if (state.vault === "locked" && state.passkey && typed() === "") showLocked(state, name);
+  const lid = h("div", { className: "lid" }, icon("lock"), h("h1", {}, text.unlock.title));
+  show(h("div", { className: "locked" }, lid));
+  await start();
 }
 
 /** The system refuses to show its prompt over a window that is not in front yet. */
@@ -86,15 +85,29 @@ async function whenFocused(action: () => unknown): Promise<void> {
 /** The popup closes when the system's prompt takes the focus, and the prompt with it. */
 const isPopup = () => chrome.extension.getViews({ type: "popup" }).includes(window);
 
+/** In the middle of the browser window, which gets the popup back after unlocking. */
+async function openUnlockWindow(): Promise<void> {
+  const size = { width: 420, height: 560 };
+  const { id, left = 0, top = 0, width = 0, height = 0 } = await chrome.windows.getCurrent();
+  const url = chrome.runtime.getURL(`unlock/unlock.html?window=${id}`);
+  const middle = {
+    left: Math.round(left + (width - size.width) / 2),
+    top: Math.round(top + (height - size.height) / 2),
+  };
+  const create = (place: object) =>
+    chrome.windows.create({ url, type: "popup", ...size, ...place });
+  // Chrome refuses a place that is mostly off the screen.
+  await create(middle).catch(() => create({}));
+}
+
 async function usePasskey(): Promise<void> {
   if (isPopup()) {
-    const url = chrome.runtime.getURL("unlock/unlock.html");
-    await chrome.windows.create({ url, type: "popup", width: 420, height: 560 });
+    await openUnlockWindow();
     window.close();
     return;
   }
   const button = app.querySelector<HTMLButtonElement>(".passkey");
-  const { passkey } = await askBackground("state", {});
+  const { passkey, hasPassword } = await askBackground("state", {});
   if (!button || !passkey) return;
   const label = button.textContent ?? "";
   button.disabled = true;
@@ -108,19 +121,21 @@ async function usePasskey(): Promise<void> {
     button.disabled = false;
     button.textContent = label;
     const problem = app.querySelector(".error");
-    if (problem) problem.textContent = text.passkey.notDone;
-    app.querySelector("input")?.focus();
+    if (problem)
+      problem.textContent = hasPassword ? text.passkey.notDone : text.passkey.notDoneAlone;
+    (app.querySelector("input") ?? button).focus();
     return;
   }
   await page.onOpen();
 }
 
-function showLocked(state: StateView | null, passkeyLabel: string, problem = ""): void {
+function showLocked(state: StateView, passkeyLabel: string, problem = ""): void {
   const words = text.unlock;
-  const hasPasskey = Boolean(state?.passkey);
+  const { hasPassword } = state;
+  const hasPasskey = state.passkey !== null;
   // Without a button for the passkey, the password stands in its usual place.
-  const withPasskey = hasPasskey && !state?.isPasswordDue;
-  const isDue = hasPasskey && state?.isPasswordDue;
+  const withPasskey = hasPasskey && !state.isPasswordDue;
+  const isDue = hasPasskey && state.isPasswordDue;
   const input = h("input", { type: "password", autocomplete: "current-password" });
   const reveal = button(words.show, () => {
     const hidden = input.type === "password";
@@ -142,9 +157,10 @@ function showLocked(state: StateView | null, passkeyLabel: string, problem = "")
       ...(withPasskey ? [] : [password.box]),
       h("div", { className: "latch" }, withPasskey ? passkey : unlock),
     ),
-    ...(withPasskey ? [password.message, password.box, unlock] : [password.message]),
+    password.message,
+    ...(withPasskey && hasPassword ? [password.box, unlock] : []),
     button(
-      words.forgot,
+      hasPassword ? words.forgot : words.noPasskey,
       async () => {
         // In a tab, because the popup closes when the user looks up the key elsewhere.
         await chrome.tabs.create({ url: chrome.runtime.getURL("recovery/recovery.html") });
@@ -175,7 +191,7 @@ function showLocked(state: StateView | null, passkeyLabel: string, problem = "")
   if (withPasskey && problem === "") passkey.focus();
   else input.focus();
 
-  if (state?.waitUntil) countDown(unlock, state.waitUntil);
+  if (state.waitUntil !== null) countDown(unlock, state.waitUntil);
 }
 
 function showDamaged(): void {

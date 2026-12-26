@@ -3,7 +3,8 @@ import type { AddressInfo } from "node:net";
 import type { BrowserContext } from "@playwright/test";
 import { encodeQR } from "qr";
 import { PASSWORD } from "../support/vault";
-import { expect, openRealPopup, test } from "./extension";
+import { attachToPopup, expect, openRealPopup, test } from "./extension";
+import { lock, openSettings, startTurningOn } from "./passkey";
 
 const SECRET = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 const PAGES: Record<string, string[]> = {
@@ -136,4 +137,38 @@ test("a page closed to extensions is named as such, and a copied picture works",
   await copy(encodeQR(PAGES["/one"]?.[0] ?? "", "svg", { border: 1 }));
   await input.press("ControlOrMeta+v");
   await expect(popup.getByLabel("Site or company")).toHaveValue("Bank");
+});
+
+test("after unlocking with a passkey, the popup is back and still knows the site", async ({
+  context,
+  extensionId,
+}) => {
+  const { page: settings } = await openSettings(context, extensionId);
+  await startTurningOn(settings, "Touch ID");
+  await expect(settings.getByText("You can now unlock with Touch ID.")).toBeVisible();
+  await lock(settings);
+  const page = await context.newPage();
+  await page.goto(`${site}/one`);
+  const popup = await openRealPopup(context, extensionId, page);
+  const opening = context.waitForEvent("page");
+  await popup.click("Unlock with your passkey");
+  const small = await opening;
+  await expect(small).toHaveURL(/unlock\/unlock\.html\?window=\d+$/);
+  const [inside, around] = await small.evaluate(async () => {
+    const id = Number(new URLSearchParams(location.search).get("window"));
+    return [await chrome.windows.getCurrent(), await chrome.windows.get(id)];
+  });
+  // Playwright changes the size of new windows, so the size that was asked for counts.
+  expect(inside.left).toBe((around.left ?? 0) + ((around.width ?? 0) - 420) / 2);
+  expect(inside.top).toBe((around.top ?? 0) + ((around.height ?? 0) - 560) / 2);
+  // The simulated passkey belongs to the other tab, so the password stands in for it here.
+  // It is sent by script, because Chrome's own question for the passkey covers the window.
+  await small.getByLabel("Password").fill(PASSWORD);
+  const closing = small.waitForEvent("close");
+  await small.evaluate(() => document.querySelector("form")?.requestSubmit());
+  await closing;
+  const again = await attachToPopup(context, extensionId);
+  await again.click("Add account");
+  await again.click(SCAN);
+  await expect.poll(again.text).toContain("Check before saving");
 });
