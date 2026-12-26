@@ -4,6 +4,9 @@
   "formatter": { "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
   "linter": { "rules": { "suspicious": { "noConsole": "error" } } },
   "overrides": [
-    { "includes": ["trials/**"], "linter": { "rules": { "suspicious": { "noConsole": "off" } } } }
+    {
+      "includes": ["trials/**", "test-login/**"],
+      "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
+    }
   ]
 }

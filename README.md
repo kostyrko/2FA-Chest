@@ -18,6 +18,10 @@ The browser tests need Chromium once: `npx playwright install chromium`.
 
 To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick `dist`.
 
+### A login to try it with
+
+`npm run test-login` starts a small login page with 2FA on <http://localhost:4180>. Scan its QR code with 2FA Chest, then log in with the code. Hash, length and period can be changed, and typical mistakes of a server can be switched on one by one, such as accepting a code twice. It runs only on your computer and keeps nothing.
+
 | Folder           | Holds                                                |
 | ---------------- | ---------------------------------------------------- |
 | `src/background` | Service worker: storage, filling                     |
@@ -34,6 +38,7 @@ To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpa
 | `src/core`       | Codes and setup links, without the browser           |
 | `src/vault`      | Encryption and safe saving                           |
 | `tests`          | Unit tests and browser tests                         |
+| `test-login`     | A login page with mistakes that can be switched on   |
 | `trials`         | Experiments that answer one technical question each  |
 | `docs`           | The format of a backup file                          |
 | `docs/decisions` | Technical decisions and their reasons                |
