@@ -11,6 +11,7 @@ import { spaceSelect } from "../ui/space";
 import { pageFrame } from "../ui/steps";
 import { text } from "../ui/text.en";
 import { timeRing } from "../ui/time-ring";
+import { undoLast } from "../ui/undo-last";
 import { runVaultPage, show } from "../ui/vault-page";
 import { showSecret } from "./secret";
 
@@ -183,13 +184,13 @@ function confirmDelete(account: AccountView): void {
   const label = accountLabel(account);
   confirmDanger({
     title: words.confirm.title(label),
-    content: [h("p", {}, words.confirm.text), h("p", {}, h("strong", {}, words.confirm.noUndo))],
+    content: [h("p", {}, words.confirm.text)],
     keep: words.confirm.keep,
     confirm: words.confirm.delete,
     onConfirm: async () => {
       try {
         await askBackground("deleteAccount", { id: account.id });
-        showMessage(words.deleted(label));
+        showPage(h("p", {}, words.deleted(label)), await undoLast());
         return undefined;
       } catch (error) {
         return messageFor(error);

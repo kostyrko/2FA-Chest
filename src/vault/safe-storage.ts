@@ -125,25 +125,66 @@ export class SafeStorage {
         throw new NotSavedError("The change could not be saved", { cause });
       }
 
-      try {
-        await this.#area.set({ [POINTER]: next });
-      } catch (cause) {
-        // An error does not prove that nothing was written. If this read fails too, both
-        // versions stay in place and the next start finds out which one counts.
-        const now = await this.#pointer();
-        if (now?.nextVersion !== next.nextVersion) {
-          await this.#area.remove(written).catch(() => {});
-          throw new NotSavedError("The change could not be saved", { cause });
-        }
-      }
-
-      if (before) {
-        const kept = new Set(pointedKeys(next));
-        const unused = pointedKeys(before).filter((key) => !kept.has(key));
-        // The change is saved already. What cannot be removed now is removed by `tidy`.
-        if (unused.length > 0) await this.#area.remove(unused).catch(() => {});
-      }
+      await this.#switch(before, next, written);
     });
+  }
+
+  /**
+   * Replaces every undo copy in one step. `make` gets the content of a copy and the version
+   * of its replacement. A copy for which it returns nothing, or that is missing, is dropped.
+   */
+  rewriteUndo(
+    make: (copy: StoredRecord, version: number) => Promise<unknown>,
+    check: (stored: unknown, version: number) => Promise<void>,
+  ): Promise<void> {
+    return this.#inTurn(async () => {
+      const before = await this.#pointer();
+      if (!before) return;
+      this.#requireCurrent(before, await this.#area.get(pointedKeys(before)));
+      const next: Pointer = { ...before, undo: [] };
+      const written: string[] = [];
+      try {
+        for (const old of before.undo) {
+          const version = next.nextVersion;
+          const copy = await this.#record(UNDOABLE, old).catch(() => undefined);
+          const content = copy && (await make(copy, version));
+          if (content === undefined) continue;
+          const key = recordKey(UNDOABLE, version);
+          written.push(key);
+          await this.#area.set({ [key]: content });
+          await check((await this.#area.get([key]))[key], version);
+          next.undo.push(version);
+          next.nextVersion = version + 1;
+        }
+      } catch (cause) {
+        await this.#area.remove(written).catch(() => {});
+        throw new NotSavedError("The undo copies could not be changed", { cause });
+      }
+      // Also moves on if every copy was dropped, so that `#switch` can tell what was saved.
+      next.nextVersion++;
+      await this.#switch(before, next, written);
+    });
+  }
+
+  /** The one moment of change. What no longer counts is removed after it. */
+  async #switch(before: Pointer | undefined, next: Pointer, written: string[]): Promise<void> {
+    try {
+      await this.#area.set({ [POINTER]: next });
+    } catch (cause) {
+      // An error does not prove that nothing was written. If this read fails too, both
+      // versions stay in place and the next start finds out which one counts.
+      const now = await this.#pointer();
+      if (now?.nextVersion !== next.nextVersion) {
+        await this.#area.remove(written).catch(() => {});
+        throw new NotSavedError("The change could not be saved", { cause });
+      }
+    }
+    if (before) {
+      const kept = new Set(pointedKeys(next));
+      const unused = pointedKeys(before).filter((key) => !kept.has(key));
+      // The change is saved already. What cannot be removed now is removed by `tidy`.
+      if (unused.length > 0) await this.#area.remove(unused).catch(() => {});
+    }
   }
 
   /**

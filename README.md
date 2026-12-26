@@ -28,6 +28,7 @@ To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpa
 | `src/unlock`     | The small window that asks for a passkey            |
 | `src/locks`      | Choosing a password, showing a recovery key         |
 | `src/backup`     | Backup files: saving, checking, restoring           |
+| `src/undo`       | Earlier versions, and going back to them            |
 | `src/account`    | The page to edit or delete an account               |
 | `src/core`       | Codes and setup links, without the browser          |
 | `src/vault`      | Encryption and safe saving                          |

@@ -1,0 +1,19 @@
+ul.changes {
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.changes li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 0;
+  border-top: 1px solid var(--divider);
+}
+
+.changes .who {
+  flex: 1 1 240px;
+  overflow-wrap: anywhere;
+}

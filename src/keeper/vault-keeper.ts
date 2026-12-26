@@ -13,7 +13,7 @@ import { hotp, nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
 import { lostAccounts, matchAccounts, restore } from "../core/restore";
 import { makeSetupLink } from "../core/setup-link";
-import { changeSpaces, SPACE_COLORS, type SpaceChange } from "../core/spaces";
+import { changeSpaces, SPACE_COLORS } from "../core/spaces";
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
 import type {
@@ -26,6 +26,7 @@ import type {
   SealedName,
   StoredRecord,
   StoredRecords,
+  VaultAction,
 } from "../shared/messages";
 import { MIN_PASSWORD_LENGTH } from "../shared/password-rules";
 import { makeBackupFile, openBackupFile } from "../vault/backup-file";
@@ -47,14 +48,12 @@ import {
 } from "../vault/encryption";
 import { COUNTERS, UNDOABLE } from "../vault/safe-storage";
 
-type SpaceAction = "move-accounts" | `${Exclude<SpaceChange["kind"], "move-accounts">}-space`;
-
 /** What is encrypted as one version of the vault. The change is shown in the undo list. */
 interface VaultVersion {
   format: 1;
   savedAt: string;
   change: {
-    action: "create" | "add-account" | "edit-account" | "delete-account" | "restore" | SpaceAction;
+    action: VaultAction;
     subject: string;
   };
   data: VaultData;
@@ -467,6 +466,60 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       ...(isChanged ? { vault: this.#version("restore", "", data) } : {}),
     };
     return { result, records: isChanged ? ["vault", "counters"] : ["counters"] };
+  };
+
+  undoList: Handlers<KeeperCommands>["undoList"] = async ({ copies }) => {
+    const { key, vault, versions } = this.#required();
+    const read = async (copy: StoredRecord) => {
+      const content = (await readRecord(key, UNDOABLE, copy)) as VaultVersion;
+      return { version: copy.version, ...content };
+    };
+    // A damaged copy can't be gone back to. The others still can.
+    const settled = await Promise.allSettled(copies.map(read));
+    const earlier = settled.flatMap((each) => (each.status === "fulfilled" ? [each.value] : []));
+    this.#required();
+    const all = [{ version: versions.vault, ...vault }, ...earlier];
+    const changes = earlier.map(({ version }, index) => {
+      const { change, savedAt } = all[index] as VaultVersion;
+      return { ...change, changedAt: savedAt, before: version };
+    });
+    const present = new Set(vault.data.accounts.map(({ id }) => id));
+    // The newest name of each one comes last, and that is the one that stays.
+    const deleted = new Map(
+      earlier
+        .toReversed()
+        .flatMap(({ data }) => data.accounts)
+        .filter(({ id }) => !present.has(id))
+        .map(({ id, issuer, name }) => [id, { id, issuer, name }]),
+    );
+    return { version: versions.vault, changes, deleted: [...deleted.values()] };
+  };
+
+  /** Counters are not part of a version, so they stay as they are and repeat no code. */
+  undo: Handlers<KeeperCommands>["undo"] = async ({ copy }) => {
+    const { key } = this.#use();
+    const { savedAt, data } = (await readRecord(key, UNDOABLE, copy)) as VaultVersion;
+    this.#required().pending = { vault: this.#version("undo", savedAt, data) };
+    return null;
+  };
+
+  withoutAccount: Handlers<KeeperCommands>["withoutAccount"] = async (request) => {
+    const { id, copy, version } = request;
+    const { key, vault } = this.#use();
+    if (vault.data.accounts.some((account) => account.id === id)) {
+      throw new InvalidInputError("This account was not deleted");
+    }
+    const content = (await readRecord(key, UNDOABLE, copy)) as VaultVersion;
+    const accounts = content.data.accounts.filter((account) => account.id !== id);
+    const data = { ...content.data, accounts };
+    return encryptRecord(key, UNDOABLE, version, { ...content, data });
+  };
+
+  checkWithout: Handlers<KeeperCommands>["checkWithout"] = async ({ id, copy }) => {
+    const { key } = this.#required();
+    const { data } = (await readRecord(key, UNDOABLE, copy)) as VaultVersion;
+    if (data.accounts.some((account) => account.id === id)) throw new CommandError("not-saved");
+    return null;
   };
 
   seal: Handlers<KeeperCommands>["seal"] = async ({ name, version }) => {

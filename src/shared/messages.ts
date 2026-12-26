@@ -187,6 +187,35 @@ export interface RestoreResult {
   changed: number;
 }
 
+export type VaultAction =
+  | "create"
+  | "add-account"
+  | "edit-account"
+  | "delete-account"
+  | "move-accounts"
+  | "add-space"
+  | "edit-space"
+  | "order-space"
+  | "delete-space"
+  | "restore"
+  | "undo";
+
+export interface UndoView {
+  /** The present version. Undoing names it, so that a later change is never lost unseen. */
+  version: number;
+  /** The latest changes that can be undone, newest first. */
+  changes: {
+    action: VaultAction;
+    /** The account or space that was changed. For "undo", the date of the earlier version. */
+    subject: string;
+    changedAt: string;
+    /** The version from before this change. */
+    before: number;
+  }[];
+  /** Accounts that are only in earlier versions. */
+  deleted: { id: string; issuer: string; name: string }[];
+}
+
 /** Commands from the extension's pages to the service worker, each with its answer. */
 export interface PageCommands {
   state: { request: object; reply: StateView };
@@ -225,6 +254,11 @@ export interface PageCommands {
   openBackup: { request: OpenFileRequest; reply: RestorePreview };
   /** Answers `not-found` if the vault was locked since the file was opened. */
   restore: { request: RestoreChoice & { token: string }; reply: RestoreResult };
+  undoList: { request: object; reply: UndoView };
+  /** Answers `not-found` if the vault was changed since the list was made. */
+  undo: { request: { version: number; before: number }; reply: null };
+  /** Removes a deleted account from the earlier versions as well. */
+  removeForGood: { request: { id: string }; reply: null };
   hideBackupReminder: { request: { missing: number }; reply: null };
 }
 
@@ -299,6 +333,16 @@ export interface KeeperCommands {
     /** `records` are the ones to save. */
     reply: { result: RestoreResult; records: SealedName[] };
   };
+  /** `copies` are the undo copies, newest first. */
+  undoList: { request: { copies: StoredRecord[] }; reply: UndoView };
+  undo: { request: { copy: StoredRecord }; reply: null };
+  /** Returns the copy without the account, to be stored as this version. */
+  withoutAccount: {
+    request: { id: string; copy: StoredRecord; version: number };
+    reply: Encrypted;
+  };
+  /** Fails if this copy can't be read or still has the account. */
+  checkWithout: { request: { id: string; copy: StoredRecord }; reply: null };
   seal: { request: { name: SealedName; version: number }; reply: Encrypted };
   verify: { request: StoredRecord & { name: SealedName }; reply: null };
   load: { request: StoredRecords; reply: null };

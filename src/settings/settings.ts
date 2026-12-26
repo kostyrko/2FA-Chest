@@ -68,6 +68,17 @@ async function showSettings(done?: { section: Section; message: string }): Promi
       ),
       section(text.backup.settings.title, ...backupSection(backup)),
       section(
+        text.undo.title,
+        h("p", {}, text.undo.about),
+        h(
+          "div",
+          { className: "row" },
+          button(text.undo.see, () => {
+            location.href = chrome.runtime.getURL("undo/undo.html");
+          }),
+        ),
+      ),
+      section(
         words.password.title,
         h(
           "p",

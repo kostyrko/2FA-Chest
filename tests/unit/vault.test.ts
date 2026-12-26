@@ -1329,3 +1329,99 @@ describe("restore", () => {
     expect(await codeOf(service.restore({ ...choice, token: second.token }))).toBe("not-found");
   });
 });
+
+describe("undo", () => {
+  const names = async () =>
+    (await extension.service.view({})).accounts.map(({ name }) => name).toSorted();
+
+  test("goes back to before any change, and undoing can be undone", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    expect((await service.undoList({})).changes).toEqual([]);
+    const id = await extension.add();
+    await service.editAccount({ id, changes: { name: "renamed" } });
+    await service.deleteAccount({ id });
+    const { version, changes, deleted } = await service.undoList({});
+    expect(changes.map(({ action }) => action)).toEqual([
+      "delete-account",
+      "edit-account",
+      "add-account",
+    ]);
+    expect(changes[0]).toMatchObject({ subject: "Zebra Bank, renamed" });
+    expect(deleted).toMatchObject([{ id, name: "renamed" }]);
+    expect(JSON.stringify(extension.answers)).not.toContain(newAccount("").secret);
+
+    await service.undo({ version, before: changes[1]?.before ?? 0 });
+    expect(await names()).toEqual(["tester-one"]);
+    // The list on screen is out of date now, so it must not decide anything.
+    const late = service.undo({ version, before: changes[0]?.before ?? 0 });
+    expect(await codeOf(late)).toBe("not-found");
+
+    const again = await service.undoList({});
+    expect(again.changes[0]?.action).toBe("undo");
+    await service.undo({ version: again.version, before: again.changes[0]?.before ?? 0 });
+    expect(await names()).toEqual([]);
+    await service.lock({});
+    expect(await codeOf(service.undoList({}))).toBe("locked");
+    const { before } = again.changes[0] ?? { before: 0 };
+    expect(await codeOf(service.undo({ version: again.version, before }))).toBe("locked");
+  });
+
+  test("never lowers a counter", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    const { spaces } = await service.view({});
+    const { periodSeconds: _, ...account } = newAccount(spaces[0]?.id ?? "");
+    const reply = await service.addAccount({
+      account: { ...account, type: "hotp", counter: 0, digits: 6 },
+    });
+    const id = "added" in reply ? reply.added : "";
+    const codes: (string | undefined)[] = [];
+    const use = async () => {
+      await service.newCode({ id });
+      codes.push((await service.view({})).accounts[0]?.code);
+    };
+    await use();
+    await service.deleteAccount({ id });
+    const { version, changes } = await service.undoList({});
+    await service.undo({ version, before: changes[0]?.before ?? 0 });
+    await use();
+    // As published in RFC 4226, for the counters 0 and 1.
+    expect(codes).toEqual(["755224", "287082"]);
+  });
+
+  test("a deleted account can be removed from every earlier version", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    const id = await extension.add();
+    const other = await extension.add();
+    expect(await codeOf(service.removeForGood({ id }))).toBe("invalid");
+    await service.deleteAccount({ id });
+    await service.removeForGood({ id });
+    const { version, changes, deleted } = await service.undoList({});
+    expect(deleted).toEqual([]);
+    expect(changes).toHaveLength(3);
+    await service.undo({ version, before: changes[0]?.before ?? 0 });
+    expect((await service.view({})).accounts.map((each) => each.id)).toEqual([other]);
+    await service.lock({});
+    await service.unlock({ password: PASSWORD });
+    expect((await service.view({})).accounts).toHaveLength(1);
+  });
+
+  test("a damaged copy is left out, and the others still work", async () => {
+    const { service, area } = extension;
+    await service.setup({ password: PASSWORD });
+    const id = await extension.add();
+    await service.editAccount({ id, changes: { name: "renamed" } });
+    await service.deleteAccount({ id });
+    const [newest] = (await service.undoList({})).changes;
+    const record = area.data[`record:vault:${newest?.before}`] as { data: string };
+    record.data = `AAAA${record.data.slice(4)}`;
+    const { version, changes, deleted } = await service.undoList({});
+    expect(changes).toHaveLength(2);
+    expect(deleted).toHaveLength(1);
+    await service.removeForGood({ id });
+    expect((await service.undoList({})).deleted).toEqual([]);
+    expect(version).toBeGreaterThan(0);
+  });
+});

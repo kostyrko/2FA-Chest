@@ -25,6 +25,7 @@ export default defineConfig({
         settings: src("settings/settings.html"),
         spaces: src("spaces/spaces.html"),
         backup: src("backup/backup.html"),
+        undo: src("undo/undo.html"),
         restore: src("backup/restore.html"),
         unlock: src("unlock/unlock.html"),
         setup: src("setup/setup.html"),

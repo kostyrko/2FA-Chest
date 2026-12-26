@@ -318,6 +318,49 @@ export class VaultService implements Handlers<PageCommands> {
       return result;
     });
 
+  undoList: Handlers<PageCommands>["undoList"] = () =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { askKeeper, storage } = this.#options;
+      const copies: StoredRecord[] = [];
+      for (const version of await storage.undoVersions()) {
+        // One that is missing can't be gone back to. The others still can.
+        const copy = await storage.readUndo(version).catch(() => undefined);
+        if (copy) copies.push(sealedRecord(copy));
+      }
+      return askKeeper("undoList", { copies });
+    });
+
+  undo: Handlers<PageCommands>["undo"] = ({ version, before }) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { askKeeper, storage } = this.#options;
+      const { vault } = await this.#openedVault();
+      const isThere = (await storage.undoVersions()).includes(before);
+      if (vault.version !== version || !isThere) throw new CommandError("not-found");
+      await askKeeper("undo", { copy: sealedRecord(await storage.readUndo(before)) });
+      await this.#save(["vault"]);
+      return null;
+    });
+
+  removeForGood: Handlers<PageCommands>["removeForGood"] = ({ id }) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { askKeeper, storage } = this.#options;
+      await storage.rewriteUndo(
+        async (copy, version) =>
+          askKeeper("withoutAccount", { id, copy: sealedRecord(copy), version }).catch((error) => {
+            // Nobody can read this copy, so it would only keep what the user wants to be gone.
+            if (error instanceof CommandError && error.code === "damaged") return undefined;
+            throw error;
+          }),
+        async (stored, version) => {
+          await askKeeper("checkWithout", { id, copy: { version, sealed: stored as Encrypted } });
+        },
+      );
+      return null;
+    });
+
   hideBackupReminder: Handlers<PageCommands>["hideBackupReminder"] = ({ missing }) =>
     this.#inTurn(async () => {
       await this.#openedVault();

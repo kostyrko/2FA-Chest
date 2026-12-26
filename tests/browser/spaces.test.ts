@@ -116,7 +116,9 @@ test("rename a space, and delete one with or without its accounts", async ({
   await page.getByRole("button", { name: "Edit Project" }).click();
   await page.getByRole("button", { name: "Delete space" }).click();
   await page.getByLabel("Delete them too").check();
-  await expect(page.getByText("You can't undo this yet.")).toBeVisible();
+  await expect(page.getByText("The sites may still ask for these codes")).toBeVisible();
   await page.getByRole("dialog").getByRole("button", { name: "Delete" }).click();
   await expect(page.locator(".spaces .who")).toHaveText(["Work0 accounts"]);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await expect(page.locator(".spaces .who")).toHaveText(["Work0 accounts", "Project2 accounts"]);
 });
