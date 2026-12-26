@@ -32,6 +32,8 @@ export async function accountList(
   // Null shows all spaces, as it does when the last one was deleted.
   let chosen = spaces.find(({ id }) => id === lastSpace)?.id ?? null;
   const search = h("input", { type: "search", placeholder: words.search, spellcheck: false });
+  // Chrome must not remember what was searched for.
+  search.autocomplete = "off";
   search.setAttribute("aria-label", words.search);
   const list = h("ul", { className: "accounts" });
   const lock = button("", () => askBackground("lock", {}), "on-lid");
