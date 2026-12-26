@@ -22,6 +22,7 @@ import { undoLast } from "../ui/undo-last";
 import { runVaultPage, show } from "../ui/vault-page";
 import { explainRejection } from "./rejected";
 import { showSecret } from "./secret";
+import { siteFields } from "./sites";
 
 const words = text.account;
 document.title = words.title;
@@ -39,17 +40,27 @@ async function openAccount(): Promise<void> {
   const { accounts, spaces } = await askBackground("view", {});
   const account = accounts.find(({ id }) => id === location.hash.slice(1));
   const { workbench } = await askBackground("state", {});
-  if (account) showEditor(account, spaces, workbench ? accounts : null);
+  const known = accounts.flatMap(({ sites }) => sites.map(({ origin }) => origin));
+  if (account) showEditor(account, spaces, known, workbench ? accounts : null);
   else showMessage(words.gone);
 }
 
-/** `labelled` are the accounts whose labels are suggested, or null without Workbench. */
-function showEditor(saved: AccountView, spaces: Space[], labelled: AccountView[] | null): void {
+/**
+ * `known` are the allowed sites of all accounts. `labelled` are the accounts whose labels are
+ * suggested, or null without Workbench.
+ */
+function showEditor(
+  saved: AccountView,
+  spaces: Space[],
+  known: string[],
+  labelled: AccountView[] | null,
+): void {
   const space = spaceSelect(spaces, saved.spaceId);
   const issuerInput = h("input", { type: "text", autocomplete: "off", value: saved.issuer });
   const nameInput = h("input", { type: "text", autocomplete: "off", value: saved.name });
   const issuer = field(text.add.issuer, issuerInput);
   const labels = labelled ? labelFields(saved, labelled) : null;
+  const sites = siteFields(saved.sites, known);
   const pinned = h("input", { type: "checkbox", checked: saved.pinned });
   const settings = codeSettings("editing", saved);
   const code = h("span", { className: "code large" });
@@ -137,6 +148,7 @@ function showEditor(saved: AccountView, spaces: Space[], labelled: AccountView[]
     field(text.add.name, nameInput).box,
     ...(spaces.length > 1 ? [h("label", { className: "field" }, text.add.space, space)] : []),
     ...(labels?.boxes ?? []),
+    sites.element,
     h("label", { className: "check" }, pinned, words.pinned),
     h(
       "details",
@@ -161,7 +173,9 @@ function showEditor(saved: AccountView, spaces: Space[], labelled: AccountView[]
     const all = changes();
     const hasName = `${issuerInput.value}${nameInput.value}`.trim() !== "";
     issuer.say(hasName ? "" : text.add.problems.name);
-    if (!all || !hasName) return;
+    const allowed = sites.read();
+    if (!all || !hasName || !allowed) return;
+    if (JSON.stringify(allowed) !== JSON.stringify(saved.sites)) all.sites = allowed;
     save.disabled = true;
     try {
       await askBackground("editAccount", { id: saved.id, changes: all });

@@ -4,7 +4,6 @@ import {
   changeAccount,
   checkLabels,
   checkNewAccount,
-  InvalidInputError,
   type Labels,
   type VaultData,
 } from "../core/account";
@@ -12,11 +11,13 @@ import { type BackupContent, backupContent, codeSettings, compareBackup } from "
 import { encodeBase32 } from "../core/base32";
 import { type Bytes, fromBase64 } from "../core/bytes";
 import { type ExportPart, readCode } from "../core/google-export";
+import { InvalidInputError } from "../core/invalid-input";
 import { hotp, nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
 import { asExplained, explainCodes, type TypedCode } from "../core/rejected-code";
 import { lostAccounts, matchAccounts, restore } from "../core/restore";
 import { makeSetupLink } from "../core/setup-link";
+import { checkSites } from "../core/sites";
 import { changeSpaces, SPACE_COLORS } from "../core/spaces";
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
@@ -325,7 +326,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const added: Account = {
       ...account,
       id,
-      sites: [],
+      sites: checkSites(request.account.sites ?? []),
       pinned: false,
       order: Math.max(0, ...data.accounts.map(({ order }) => order)) + 1,
       createdAt: new Date(this.#options.clock()).toISOString(),
@@ -860,8 +861,9 @@ function draftsIn({ single, parts }: Collected): { id: string; draft: Draft }[] 
 
 const summaryOf = (account: Account | Draft): AccountSummary => {
   const { issuer, name, hash, digits, periodSeconds } = account;
+  const { sites = [] } = account as Partial<Account>;
   return {
-    ...{ issuer, name, hash, digits },
+    ...{ issuer, name, hash, digits, sites },
     ...checkLabels(account as Labels),
     ...(periodSeconds === undefined ? {} : { periodSeconds }),
   };
@@ -902,9 +904,10 @@ function checkTyped(codes: TypedCode[], now: number): TypedCode[] {
 }
 
 async function viewOf(account: Account, now: number, counter?: number): Promise<AccountView> {
-  const { id, spaceId, type, issuer, name, pinned, hash, digits, periodSeconds } = account;
+  const { id, spaceId, type, issuer, name, pinned, hash, digits, periodSeconds, sites } = account;
   const settings = { secret: fromBase64(account.secret), hash, digits };
-  const shown = { id, spaceId, type, issuer, name, pinned, hash, digits, ...checkLabels(account) };
+  const about = { id, spaceId, type, issuer, name, pinned, hash, digits, sites };
+  const shown = { ...about, ...checkLabels(account) };
   if (periodSeconds === undefined) {
     const code = counter === undefined ? "" : await hotp(settings, counter);
     return { ...shown, code, nextCode: "", codeEndsAt: null };

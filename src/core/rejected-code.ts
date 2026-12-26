@@ -1,6 +1,7 @@
-import { type Account, InvalidInputError } from "./account";
+import type { Account } from "./account";
 import { encodeBase32 } from "./base32";
 import { type Bytes, fromBase64, toBase64, utf8 } from "./bytes";
+import { InvalidInputError } from "./invalid-input";
 import { hotp, nextCodeAt, type OtpDigits, type OtpHash, timeStep } from "./otp";
 
 /** A code from another app that the site accepts, and when it was typed here. */

@@ -1,7 +1,10 @@
 import { accountLabel, LABELS, type Space } from "../core/account";
+import type { LookAlike } from "../core/look-alike";
+import { isAllowedFor } from "../core/sites";
 import { CommandError } from "../shared/errors";
 import type { AccountView, VaultView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
+import { siteLabel } from "../ui/address";
 import { groupDigits } from "../ui/code";
 import { codeButton, copying } from "../ui/copy-code";
 import { button, h } from "../ui/dom";
@@ -23,11 +26,19 @@ interface Shown {
   showTime: () => void;
 }
 
+interface Surroundings {
+  /** The open website, if there is one. */
+  site: { origin: string; lookAlike: LookAlike | null } | null;
+  onAdd: (spaceId: string) => void;
+  onAllow: () => void;
+}
+
 /** The list of accounts, which keeps its codes current for as long as it is on screen. */
 export async function accountList(
-  onAdd: (spaces: Space[], spaceId: string) => void,
+  start: VaultView,
+  { site, onAdd, onAllow }: Surroundings,
 ): Promise<HTMLElement> {
-  let view: VaultView = await askBackground("view", {});
+  let view = start;
   const { spaces } = view;
   const { lastSpace, hasPassword, passkey, reminderHiddenFor, workbench } = await askBackground(
     "state",
@@ -48,7 +59,7 @@ export async function accountList(
   settings.append(icon("settings"));
   settings.title = words.settings;
   settings.setAttribute("aria-label", words.settings);
-  const add = button("", () => onAdd(spaces, chosen ?? spaces[0]?.id ?? ""));
+  const add = button("", () => onAdd(chosen ?? spaces[0]?.id ?? ""));
   add.append(icon("add"), words.add);
   const lid = h("header", { className: "lid" });
   const mode = workbench ? [h("p", { className: "mode" }, text.workbench.title)] : [];
@@ -91,6 +102,10 @@ export async function accountList(
     }
   };
 
+  const isOnSite = ({ sites }: AccountView) => site !== null && isAllowedFor(sites, site.origin);
+  const siteOf = (account: AccountView) =>
+    site && isOnSite(account) ? text.sites.on(siteLabel(site.origin)) : "";
+
   const draw = () => {
     const query = search.value.trim();
     // The keeper puts the pinned accounts first. A search looks through all of them alike.
@@ -98,26 +113,46 @@ export async function accountList(
       query !== "" || chosen === null || spaceId === chosen;
     // Where accounts of several spaces can stand together, each one says where it belongs.
     const isMixed = spaces.length > 1 && (query !== "" || chosen === null);
-    const spaceOf = (account: AccountView) => (isMixed ? spaceName(account, view) : "");
+    const spaceOf = (account: AccountView) =>
+      isMixed || (isOnSite(account) && spaces.length > 1) ? spaceName(account, view) : "";
     if (workbench) drawFilters(view.accounts.filter(isHere));
+    // Those of the open site are offered from every space.
     const isWanted = (account: AccountView) =>
-      isHere(account) &&
+      (isHere(account) || isOnSite(account)) &&
       LABELS.every((label) => filter[label] === null || isSameLabel(account[label], filter[label]));
     const isFiltered = LABELS.some((label) => filter[label] !== null);
     const labels = (account: AccountView) => (workbench ? labelTags(account) : []);
-    const first = view.accounts.find(isWanted);
+    const wanted = view.accounts.filter(isWanted);
+    const first = wanted.find(isOnSite) ?? wanted[0];
+    const isFirst = first && (first.pinned || isOnSite(first));
     onLid =
-      query === "" && first?.pinned
-        ? pinnedAccount(first, spaceOf(first), labels(first), newCode)
+      query === "" && isFirst
+        ? accountOnLid(first, spaceOf(first), labels(first), newCode, siteOf(first))
         : undefined;
     lid.replaceChildren(...mode, top, ...(onLid ? [onLid.element] : []));
     lid.classList.toggle("has-latch", onLid !== undefined);
-    const found = view.accounts.filter(
-      (account) =>
-        account.id !== onLid?.id && isWanted(account) && matches(account, view, query, workbench),
+    const found = wanted.filter(
+      (account) => account.id !== onLid?.id && matches(account, view, query, workbench),
     );
-    rows = found.map((account) => accountRow(account, spaceOf(account), labels(account), newCode));
-    if (rows.length > 0) list.replaceChildren(...rows.map((row) => row.element));
+    const toRow = (account: AccountView) =>
+      accountRow(account, spaceOf(account), labels(account), newCode);
+    // A search is ordered as the list is, since the user looks for something else.
+    const onSite = (query === "" ? found.filter(isOnSite) : []).map(toRow);
+    const others = found.filter((each) => query !== "" || !isOnSite(each)).map(toRow);
+    rows = [...onSite, ...others];
+    const group = (title: string, content: Shown[]) =>
+      content.length === 0
+        ? []
+        : [
+            h("li", { className: "group" }, h("h2", {}, title)),
+            ...content.map(({ element }) => element),
+          ];
+    if (onSite.length > 0 && site) {
+      list.replaceChildren(
+        ...group(text.sites.alsoOn(siteLabel(site.origin)), onSite),
+        ...group(text.sites.otherAccounts, others),
+      );
+    } else if (rows.length > 0) list.replaceChildren(...rows.map(({ element }) => element));
     else {
       const empty = view.accounts.length > 0 ? words.emptySpace : words.empty;
       const unfiltered = query === "" ? empty : words.nothingFound(query);
@@ -166,6 +201,9 @@ export async function accountList(
       ? [h("div", { className: "search" }, icon("search"), search)]
       : []),
     ...(workbench ? [filters] : []),
+    ...(site && view.accounts.length > 0 && !view.accounts.some(isOnSite)
+      ? [siteStrip(site, onAllow)]
+      : []),
     problem,
     list,
     ...(view.backup.missing > reminderHiddenFor ? [backupReminder(view.backup.missing)] : []),
@@ -201,6 +239,21 @@ export async function accountList(
   return page;
 }
 
+/** Says that the open site belongs to no account, and offers to change that if it is safe. */
+function siteStrip(
+  { origin, lookAlike }: NonNullable<Surroundings["site"]>,
+  onAllow: () => void,
+): HTMLElement {
+  const own = text.sites;
+  const saved = siteLabel(lookAlike?.saved ?? "");
+  if (lookAlike?.kind === "imitates") {
+    return h("p", { className: "strip danger" }, own.imitates(saved));
+  }
+  const related = lookAlike ? ` ${own.related(saved)}` : "";
+  const about = `${own.unknown(siteLabel(origin))}${related} `;
+  return h("p", { className: "strip" }, about, button(own.allowHere, onAllow, "link"));
+}
+
 function backupReminder(missing: number): HTMLElement {
   const own = text.backup.reminder;
   const hide = button("", () => {
@@ -232,7 +285,8 @@ function matches(
 ): boolean {
   const { issuer, name } = account;
   const labels = workbench ? LABELS.map((label) => account[label] ?? "") : [];
-  const searched = [issuer, name, spaceName(account, view), ...labels]
+  const sites = account.sites.map(({ origin }) => siteLabel(origin));
+  const searched = [issuer, name, spaceName(account, view), ...labels, ...sites]
     .join(" ")
     .toLocaleLowerCase();
   return query
@@ -265,12 +319,16 @@ function switcher(spaces: Space[], start: string | null, onChange: (id: string |
 
 type NewCode = (id: string) => Promise<void>;
 
-/** The first pinned account, with its code on the lid and copying as the main action. */
-function pinnedAccount(
+/**
+ * The first account of the open site, or else the first pinned one, with its code on the lid
+ * and copying as the main action.
+ */
+function accountOnLid(
   first: AccountView,
   space: string,
   tags: HTMLElement[],
   newCode: NewCode,
+  site: string,
 ): Shown {
   const code = codeOf(first, "code large");
   const below = h("div", { className: "below" });
@@ -313,6 +371,7 @@ function pinnedAccount(
     h(
       "div",
       { className: "pinned" },
+      ...(site === "" ? [] : [h("p", { className: "site" }, site)]),
       h("div", { className: "row" }, ...namesOf(first, space), ...tags),
       h(
         "div",

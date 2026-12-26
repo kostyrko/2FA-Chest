@@ -1,4 +1,4 @@
-import { InvalidInputError } from "../core/account";
+import { InvalidInputError } from "../core/invalid-input";
 import { BackupNotOpenedError, NewerBackupError, NotABackupError } from "../vault/backup-file";
 import {
   DamagedDataError,

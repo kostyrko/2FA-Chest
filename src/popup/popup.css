@@ -396,3 +396,66 @@ footer {
   border-color: currentcolor;
   color: var(--on-lid);
 }
+
+.pinned .site {
+  margin-bottom: 6px;
+  overflow: hidden;
+  color: var(--on-lid-quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.strip {
+  margin: 0 16px 8px;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: var(--quiet);
+  overflow-wrap: anywhere;
+}
+
+.strip .link {
+  min-height: 0;
+}
+
+.strip.danger {
+  border: 1px solid var(--danger);
+  background: none;
+}
+
+.accounts li.group,
+.accounts li.group:hover {
+  padding: 10px 8px 2px;
+  background: none;
+}
+
+.group h2 {
+  overflow: hidden;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.warning {
+  border-top: 8px solid var(--danger);
+}
+
+.screen.warning .body h1 {
+  color: var(--danger);
+  font-size: 22px;
+  line-height: 28px;
+  overflow-wrap: anywhere;
+}
+
+.warning .address {
+  font-size: 18px;
+  line-height: 26px;
+}
+
+label.check {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  overflow-wrap: anywhere;
+}
