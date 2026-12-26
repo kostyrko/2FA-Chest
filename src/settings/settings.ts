@@ -68,6 +68,17 @@ async function showSettings(done?: { section: Section; message: string }): Promi
       ),
       section(text.backup.settings.title, ...backupSection(backup)),
       section(
+        text.import.title,
+        h("p", {}, words.import),
+        h(
+          "div",
+          { className: "row" },
+          button(text.import.title, () => {
+            location.href = chrome.runtime.getURL("import/import.html");
+          }),
+        ),
+      ),
+      section(
         text.undo.title,
         h("p", {}, text.undo.about),
         h(

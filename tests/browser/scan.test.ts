@@ -95,7 +95,7 @@ test("pick one of several QR codes on a page", async ({ context, extensionId }) 
 for (const [path, problem] of [
   ["/none", "No QR code found."],
   ["/other", "This QR code is for something else"],
-  ["/export", "This is an export from Google Authenticator"],
+  ["/export", "This export from Google Authenticator can't be read."],
 ] as const) {
   test(`a page with nothing to add says why: ${path}`, async ({ context, extensionId }) => {
     const { popup } = await openAdding(context, extensionId, path);

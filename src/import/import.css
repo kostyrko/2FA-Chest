@@ -1,0 +1,25 @@
+.found {
+  gap: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.found li {
+  padding: 12px 0;
+  border-top: 1px solid var(--divider);
+  overflow-wrap: anywhere;
+}
+
+main select {
+  max-width: 320px;
+}
+
+/* The button above it opens the file dialog. */
+input[type="file"] {
+  display: none;
+}
+
+.attention {
+  color: var(--attention);
+  font-weight: 600;
+}

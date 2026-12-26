@@ -1,6 +1,7 @@
 import { accountLabel, type NewAccount, type Space } from "../core/account";
 import { decodeBase32 } from "../core/base32";
 import { fromBase64, toBase64 } from "../core/bytes";
+import { isExport, readExport } from "../core/google-export";
 import { nextCodeAt, totp } from "../core/otp";
 import { LinkError, readPasted } from "../core/setup-link";
 import { siteName } from "../core/site-name";
@@ -78,6 +79,7 @@ export function addAccount(spaces: Space[], spaceId: string, onDone: () => void)
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       notScanned.textContent = "";
+      if (isExport(input.value)) return void toImport([input.value], link.say);
       try {
         const pasted = readPasted(input.value);
         if ("secret" in pasted) byHand(undefined, pasted.secret);
@@ -109,6 +111,8 @@ export function addAccount(spaces: Space[], spaceId: string, onDone: () => void)
       if (!scan.isConnected) return;
       if (!found) return say(failed);
       if (found.length === 0) return say(none);
+      const exports = found.filter(isExport);
+      if (exports.length > 0) return toImport(exports, say);
       const read = readCodes(found);
       if (read.accounts.length > 1) choose(read.accounts);
       else if (read.accounts[0]) preview(read.accounts[0], start, suggestion);
@@ -125,7 +129,8 @@ export function addAccount(spaces: Space[], spaceId: string, onDone: () => void)
       "primary",
     );
     const none = problems["no-code-pasted"];
-    show(words.title, onDone, [h("p", {}, words.where), scan, notScanned, form]);
+    const pictures = button(words.pictures, openImport, "link");
+    show(words.title, onDone, [h("p", {}, words.where), scan, notScanned, form, pictures]);
     pastePicture = (file) => look(() => codesInFile(file), none, none, link.say);
   };
 
@@ -229,6 +234,23 @@ export function addAccount(spaces: Space[], spaceId: string, onDone: () => void)
   // The page gets its focus only after it has been put on screen.
   queueMicrotask(() => page.querySelector<HTMLElement>("input, .primary")?.focus());
   return page;
+}
+
+/** In a tab, because the popup would close while the user looks for the pictures. */
+async function openImport(): Promise<void> {
+  await chrome.tabs.create({ url: chrome.runtime.getURL("import/import.html") });
+  window.close();
+}
+
+/** An export can hold many accounts, so the user goes through them in a tab. */
+async function toImport(codes: string[], say: (problem: string) => void): Promise<void> {
+  try {
+    codes.forEach(readExport);
+    for (const code of codes) await askBackground("collect", { code });
+  } catch (error) {
+    return say(error instanceof LinkError ? problemIn(error) : text.errors.other);
+  }
+  await openImport();
 }
 
 /** A site's field with the name of the open site in it, if there is nothing better. */

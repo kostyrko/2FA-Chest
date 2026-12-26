@@ -159,6 +159,7 @@ export const text = {
     suggested: "Suggested from the open page.",
     pasteField: "Secret or setup link",
     manual: "Enter by hand",
+    pictures: "Use picture files, or import from another app",
     next: "Continue",
     issuer: "Site or company",
     space: "Space",
@@ -189,7 +190,7 @@ export const text = {
       "web-address":
         "This is the address of a web page. Paste the secret that the page shows, the row of letters and digits near the QR code.",
       export:
-        "This is an export from Google Authenticator, which we can't read yet. Nothing was added.",
+        "This export from Google Authenticator can't be read. Part of it may be missing. Nothing was added.",
       "no-page":
         "We can't see this page. Chrome keeps some pages closed to extensions. Copy the QR code or the secret from it instead.",
       "no-code":
@@ -450,6 +451,53 @@ export const text = {
       keep: "Keep the file and its passphrase. You can use them again.",
     },
   },
+  import: {
+    title: "Import accounts",
+    about: "Choose pictures of QR codes. You can choose several at once, and add more after that.",
+    google: {
+      title: "From Google Authenticator",
+      text: "In its menu, choose “Transfer accounts” and then “Export accounts”. It shows one or more QR codes. Take a picture of each one, and bring the pictures to this computer. If the app forbids screenshots, use the camera of another device.",
+    },
+    danger: "Delete the pictures afterwards.",
+    dangerText:
+      " Anyone who has them can make your codes. Also look in your photo app's trash and in online copies of your photos.",
+    choose: "Choose pictures",
+    paste: "Or paste a picture or a link here",
+    read: "Add",
+    reading: "Reading the pictures…",
+    found: (accounts: number) =>
+      accounts === 1 ? "1 account found" : `${accounts} accounts found`,
+    parts: (have: number, size: number) => `${have} of ${size} QR codes of this export read.`,
+    missing: (numbers: number[]) =>
+      numbers.length === 1
+        ? `Number ${numbers[0]} is missing.`
+        : `Numbers ${numbers.slice(0, -1).join(", ")} and ${numbers.at(-1)} are missing.`,
+    duplicate: (account: string) => `Already in your vault: ${account}`,
+    refused: "These can't be imported:",
+    /** By kind of problem. Any other gets the text of the "Add account" form. */
+    reasons: {
+      hash: (value: string) => `its codes use ${value}, which we don't support.`,
+      type: () => "its type of code is not known to us.",
+      digits: () => "the length of its codes is not known to us.",
+      secret: () => "it has no secret that we can read.",
+    } as Partial<Record<string, (value: string) => string>>,
+    counted: "one code at a time",
+    space: "Put them in",
+    save: (accounts: number) =>
+      accounts === 1 ? "Import 1 account" : `Import ${accounts} accounts`,
+    noCode: (file: string) => `No QR code found in ${file}. Try a sharper or larger picture.`,
+    unreadable: (file: string) => `${file} is not a picture that we can read.`,
+    notForCodes: (file: string) => `The QR code in ${file} is for something else, not for 2FA.`,
+    pasted: "the pasted picture",
+    done: {
+      title: "Imported",
+      added: (accounts: number) =>
+        accounts === 1 ? "1 account was added." : `${accounts} accounts were added.`,
+      check:
+        "Compare a few codes with your old app before you delete anything there. Both should show the same code at the same time.",
+      more: "Import more",
+    },
+  },
   undo: {
     title: "Earlier versions",
     about:
@@ -466,6 +514,8 @@ export const text = {
       "order-space": (subject: string) => `Moved the space ${subject}`,
       "delete-space": (subject: string) => `Deleted the space ${subject}`,
       restore: () => "Restored a backup",
+      import: (subject: string) =>
+        subject === "1" ? "Imported 1 account" : `Imported ${subject} accounts`,
       undo: (subject: string) => `Went back to ${subject}`,
     },
     back: "Go back to before this",
@@ -490,6 +540,7 @@ export const text = {
   settings: {
     title: "Settings",
     spaces: "Manage spaces",
+    import: "Bring in accounts from Google Authenticator, or from pictures of QR codes.",
     locking: "Locking",
     autoLock: "Lock after this time without use",
     minutes: (minutes: number) => (minutes === 1 ? "1 minute" : `${minutes} minutes`),
