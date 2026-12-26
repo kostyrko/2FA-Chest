@@ -4,6 +4,7 @@ import type {
   Handlers,
   KeeperCommands,
   PageCommands,
+  Proof,
   ReplyOf,
   RequestOf,
   SealedName,
@@ -13,7 +14,9 @@ import type {
 import {
   DamagedDataError,
   type Encrypted,
+  hasPassword,
   hasRecoveryKey,
+  isOpen,
   passkeyPlace,
   type VaultHeader,
 } from "../vault/encryption";
@@ -63,8 +66,9 @@ export class VaultService implements Handlers<PageCommands> {
     const autoLockMinutes = await this.#options.device.autoLockMinutes();
     const lastSpace = await this.#options.device.lastSpace();
     const isPasswordDue = await this.#options.device.isPasswordDue();
-    const always = { autoLockMinutes, lastSpace, isPasswordDue };
-    const closed = { waitUntil: null, hasRecoveryKey: false, passkey: null, ...always };
+    const always = { autoLockMinutes, lastSpace };
+    const locks = { hasPassword: false, hasRecoveryKey: false, passkey: null };
+    const closed = { waitUntil: null, isPasswordDue: false, ...locks, ...always };
     let stored: Stored | undefined;
     try {
       stored = await this.#stored();
@@ -73,12 +77,23 @@ export class VaultService implements Handlers<PageCommands> {
       throw error;
     }
     if (!stored) return { vault: "none", ...closed };
-    const { versions } = await this.#options.askKeeper("status", {});
+    const { header } = stored;
+    let isUnlocked: boolean;
+    try {
+      isUnlocked = await this.#isUnlocked(stored);
+    } catch (error) {
+      if (error instanceof CommandError && error.code === "damaged") {
+        return { vault: "damaged", ...closed };
+      }
+      throw error;
+    }
     return {
-      vault: versions === null ? "locked" : "unlocked",
+      vault: isUnlocked ? "unlocked" : "locked",
       waitUntil: await this.#waitUntil(),
-      hasRecoveryKey: hasRecoveryKey(stored.header),
-      passkey: passkeyPlace(stored.header),
+      hasPassword: hasPassword(header),
+      isPasswordDue: hasPassword(header) && isPasswordDue,
+      hasRecoveryKey: hasRecoveryKey(header),
+      passkey: passkeyPlace(header),
       ...always,
     };
   };
@@ -92,7 +107,7 @@ export class VaultService implements Handlers<PageCommands> {
         autoLockMinutes: await device.autoLockMinutes(),
       });
       await this.#saveHeader(header, (change) => this.#save(["vault"], [change]));
-      await device.setPasswordUsed();
+      if (request.password !== undefined) await device.setPasswordUsed();
       return null;
     });
 
@@ -112,38 +127,52 @@ export class VaultService implements Handlers<PageCommands> {
       const stored = await this.#stored();
       if (!stored) throw new CommandError("no-vault");
       const { askKeeper, device } = this.#options;
-      if (await device.isPasswordDue()) throw new CommandError("password-needed");
+      const isDue = hasPassword(stored.header) && (await device.isPasswordDue());
+      if (isDue) throw new CommandError("password-needed");
       const autoLockMinutes = await device.autoLockMinutes();
       return askKeeper("unlockWithPasskey", { secret, ...stored, autoLockMinutes });
     });
 
-  checkPassword: Handlers<PageCommands>["checkPassword"] = ({ password }) =>
+  checkProof: Handlers<PageCommands>["checkProof"] = (proof) =>
     this.#inTurn(async () => {
-      await this.#checkPassword(password);
+      await this.#checkProof(proof);
       return null;
     });
 
   changeLocks: Handlers<PageCommands>["changeLocks"] = (request) =>
     this.#inTurn(async () => {
-      const { askKeeper, storage } = this.#options;
+      const { askKeeper, device, storage } = this.#options;
+      await this.#syncKeeper();
       const stored = await this.#openedVault();
-      const header = await this.#tryPassword(() =>
+      const { header, isNewKey } = await this.#tryProof(request, () =>
         askKeeper("changeLocks", { ...request, ...stored }),
       );
       // If this fails, the vault stays open, and the locks that were saved before still count.
-      await storage.save([headerChange(header)]);
+      // Undo copies made without any lock would keep everything readable, so they go.
+      if (isNewKey) await this.#save(["vault", "counters"], [headerChange(header)], true);
+      else await storage.save([headerChange(header)]);
+      if (request.newPassword) await device.setPasswordUsed();
+      const minutes = isOpen(header) ? null : await device.autoLockMinutes();
+      await askKeeper("setAutoLock", { minutes }).catch((error) => {
+        // Everything is saved. If the vault was locked just now, the time is set on unlocking.
+        if (!(error instanceof CommandError && error.code === "locked")) throw error;
+      });
       return null;
     });
 
-  setAutoLock: Handlers<PageCommands>["setAutoLock"] = ({ minutes, password }) =>
+  setAutoLock: Handlers<PageCommands>["setAutoLock"] = ({ minutes, ...proof }) =>
     this.#inTurn(async () => {
       if (!AUTO_LOCK_CHOICES.includes(minutes)) throw new CommandError("invalid");
       const { askKeeper, device } = this.#options;
-      await this.#openedVault();
-      // A shorter time only makes the vault safer, so it needs no password.
+      const { header } = await this.#openedVault();
+      // Kept for the day when there is a lock again.
+      if (isOpen(header)) throw new CommandError("invalid");
+      // A shorter time only makes the vault safer, so it needs no proof.
       if (minutes > (await device.autoLockMinutes())) {
-        if (password === undefined) throw new CommandError("password-needed");
-        await this.#checkPassword(password);
+        if (Object.values(proof).every((each) => each === undefined)) {
+          throw new CommandError("password-needed");
+        }
+        await this.#checkProof(proof);
       }
       await device.setAutoLockMinutes(minutes);
       await askKeeper("setAutoLock", { minutes });
@@ -197,7 +226,9 @@ export class VaultService implements Handlers<PageCommands> {
     this.#inTurn(async () => {
       await this.#syncKeeper();
       const { header } = await this.#openedVault();
-      return this.#tryPassword(() => this.#options.askKeeper("showSecret", { ...request, header }));
+      return this.#tryProof(request, () =>
+        this.#options.askKeeper("showSecret", { ...request, header }),
+      );
     });
 
   /** The new counter is saved first. An interruption skips a code, and never repeats one. */
@@ -267,17 +298,31 @@ export class VaultService implements Handlers<PageCommands> {
     return result;
   }
 
-  async #checkPassword(password: string): Promise<void> {
+  /** Only passwords can be guessed, so only they are counted. */
+  #tryProof<T>({ password }: Proof, attempt: () => Promise<T>): Promise<T> {
+    return password === undefined ? attempt() : this.#tryPassword(attempt);
+  }
+
+  async #checkProof(proof: Proof): Promise<void> {
     const { header } = await this.#openedVault();
-    await this.#tryPassword(() => this.#options.askKeeper("checkPassword", { password, header }));
+    await this.#tryProof(proof, () => this.#options.askKeeper("checkProof", { ...proof, header }));
+  }
+
+  /** A vault without locks is opened here whenever it is not. */
+  async #isUnlocked(stored: Stored): Promise<boolean> {
+    const { askKeeper } = this.#options;
+    const { versions } = await askKeeper("status", {});
+    if (versions !== null) return true;
+    if (!isOpen(stored.header)) return false;
+    await askKeeper("open", { ...stored });
+    return true;
   }
 
   /** What is stored, provided that the vault is unlocked. */
   async #openedVault(): Promise<Stored> {
-    const { versions } = await this.#options.askKeeper("status", {});
-    if (versions === null) throw new CommandError("locked");
     const stored = await this.#stored();
     if (!stored) throw new CommandError("no-vault");
+    if (!(await this.#isUnlocked(stored))) throw new CommandError("locked");
     return stored;
   }
 
@@ -315,7 +360,7 @@ export class VaultService implements Handlers<PageCommands> {
   }
 
   /** Saves the records that the keeper has prepared, together with any other changes given. */
-  async #save(names: SealedName[], others: Change[] = []): Promise<void> {
+  async #save(names: SealedName[], others: Change[] = [], dropsUndo = false): Promise<void> {
     const { askKeeper, storage } = this.#options;
     const prepared = names.map(
       (name): Change => ({
@@ -326,7 +371,7 @@ export class VaultService implements Handlers<PageCommands> {
         },
       }),
     );
-    await storage.save([...others, ...prepared]);
+    await storage.save([...others, ...prepared], { dropsUndo });
     // The change is saved at this point. If the vault was locked just now, it is loaded
     // at the next unlock instead.
     await this.#syncKeeper().catch((error) => {

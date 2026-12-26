@@ -13,7 +13,7 @@ async function setUp(page: Page, extensionId: string): Promise<string> {
   await page.getByRole("button", { name: "Use my own password" }).click();
   await page.getByLabel("Your password").fill(PASSWORD);
   await page.getByLabel("The same password again").fill(PASSWORD);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   const key = (await page.locator(".recovery-key").textContent()) ?? "";
   await page.getByLabel("I have printed it").check();
   await page.getByRole("button", { name: "Continue", exact: true }).click();
@@ -27,7 +27,7 @@ test("installing opens setup, and nothing is stored before it is finished", asyn
   const isSetup = (page: Page) => page.url().endsWith("/setup/setup.html");
   await expect.poll(() => context.pages().some(isSetup)).toBe(true);
   const page = context.pages().find(isSetup) as Page;
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await expect(page.getByRole("button", { name: "Continue", exact: true })).toBeDisabled();
   await page.getByRole("button", { name: "Continue without a recovery key" }).click();
   await expect(page.getByRole("heading", { name: "Good to know" })).toBeVisible();
@@ -47,10 +47,10 @@ test("setup with the suggested passphrase, which then unlocks", async ({
   const chosen = (await passphrase.textContent()) ?? "";
   expect(chosen).not.toBe(first);
 
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Back" }).click();
   await expect(passphrase).toHaveText(chosen);
-  await page.getByRole("button", { name: "Continue" }).click();
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
   await page.getByRole("button", { name: "Continue without a recovery key" }).click();
   const create = page.getByRole("button", { name: "Create the vault" });
   await expect(create).toBeDisabled();
@@ -75,7 +75,7 @@ test("setup explains why a password is refused", async ({ context, extensionId }
   await page.goto(address(extensionId, "setup"));
   await page.getByRole("button", { name: "Use my own password" }).click();
   const password = page.getByLabel("Your password");
-  const next = page.getByRole("button", { name: "Continue" });
+  const next = page.getByRole("button", { name: "Continue", exact: true });
   await password.fill("short");
   await next.click();
   await expect(page.getByText("Use at least 12 characters.")).toBeVisible();

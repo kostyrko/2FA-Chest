@@ -1,3 +1,6 @@
+const unlocked =
+  "While it is unlocked, anyone at this computer can see and copy your codes, also if you have a password. Harmful software could read them too. Lock it when you leave.";
+
 /** Every text the user can see, in one file per language. */
 export const text = {
   appName: "2FA Chest",
@@ -10,8 +13,14 @@ export const text = {
       title: "Good to know",
       points: [
         "While the vault is locked, a copy of it is useless without your password or your recovery key.",
-        "While it is unlocked, harmful software on this computer could still read your codes. Lock it when you leave.",
+        unlocked,
       ],
+      pointsPasskey: [
+        "While the vault is locked, a copy of it is useless without your passkey or your recovery key.",
+        unlocked,
+      ],
+      passkeyOnly:
+        "You have no password. If your passkey and your recovery key are both lost, nobody can recover your codes. Keep another way into each account.",
       withKey:
         "If you lose both your password and your recovery key, nobody can recover your codes. Keep another way into each account.",
       withoutKey:
@@ -24,6 +33,7 @@ export const text = {
     done: {
       title: "Your vault is ready",
       text: "Open 2FA Chest from the toolbar. If you don't see its icon, click the puzzle piece and pin it.",
+      open: "It has no lock. You can add a password at any time in Settings.",
     },
     exists: "2FA Chest is already set up. Open it from the toolbar.",
   },
@@ -43,11 +53,32 @@ export const text = {
     tooEasy: "This password would be too easy to guess. Add a few unusual words.",
     different: "The two passwords are not the same.",
     next: "Continue",
+    without: "Continue without a password",
+  },
+  noPassword: {
+    title: "Without a password",
+    passkeyTitle: (name: string) => `Safer: use ${name}`,
+    passkeyText: (name: string) =>
+      `You need no password, and your codes are still locked. ${name} opens them, and a recovery key is your way back if it stops working.`,
+    usePasskey: (name: string) => `Use ${name}`,
+    noneTitle: "No lock at all",
+    danger: "This is dangerous.",
+    dangerText: " Your codes are then stored on this computer without protection.",
+    points: [
+      "Anyone who uses this computer can open 2FA Chest and see your codes.",
+      "Harmful software, or anyone with a copy of your Chrome data, can take them all and make your codes from then on, without you noticing.",
+      "2FA Chest never locks, also not when your screen locks or Chrome closes.",
+    ],
+    losesKey: "Your recovery key stops working, because there is nothing left to unlock.",
+    understood: "I understand that anyone who gets into this computer can take my codes.",
+    confirm: "Use it without a lock",
   },
   recoveryKey: {
     title: "Your recovery key",
     intro:
       "If you forget your password, this key lets you choose a new one. Print it or write it down.",
+    introPasskey: (name: string) =>
+      `You have no password, so this key is the only way back if ${name} stops working or the passkey is deleted. Print it or write it down.`,
     keepAway: "Keep it away from this computer.",
     warning: " Anyone who has this key and a copy of your data can open your codes.",
     copy: "Copy",
@@ -57,7 +88,7 @@ export const text = {
     next: "Continue",
     skip: "Continue without a recovery key",
     back: "Back",
-    printed: "This key opens your 2FA Chest vault if you forget the password. Keep it safe.",
+    printed: "This key opens your 2FA Chest vault if nothing else does. Keep it safe.",
   },
   recover: {
     title: "Use your recovery key",
@@ -86,6 +117,7 @@ export const text = {
     unlocking: "Unlocking…",
     wrong: "That password didn't work.",
     forgot: "Forgot your password?",
+    noPasskey: "Does it not work? Use your recovery key",
     wait: (seconds: number) =>
       seconds === 1 ? "Try again in 1 second" : `Try again in ${seconds} seconds`,
   },
@@ -201,6 +233,7 @@ export const text = {
   },
   /** Before some actions, although the vault is open. */
   ask: {
+    withPasskey: (name: string) => `Confirm with ${name} that it's you.`,
     field: "Your password now",
     next: "Continue",
     back: "Back",
@@ -271,6 +304,12 @@ export const text = {
     autoLock: "Lock after this time without use",
     minutes: (minutes: number) => (minutes === 1 ? "1 minute" : `${minutes} minutes`),
     always: "Always locks when your screen locks or Chrome closes.",
+    danger:
+      "While 2FA Chest is unlocked, anyone at this computer can see and copy your codes, also if you have a password. Choose a short time, and lock it when you leave.",
+    open: {
+      title: "No lock",
+      text: "2FA Chest has no lock, so anyone who gets into this computer can take your codes. Add a password or turn on a passkey to protect them.",
+    },
     saved: "Saved.",
     later: {
       title: "Lock later",
@@ -286,9 +325,23 @@ export const text = {
       keepsKey: "Your recovery key stays the same.",
       confirm: "Change password",
       done: "Your password was changed.",
+      none: "You have no password.",
+      noneWithPasskey: (name: string) =>
+        `You have no password. You unlock with ${name}, or with your recovery key if that stops working.`,
+      add: "Add a password",
+      addConfirm: "Add this password",
+      addEffect: "From now on, this password opens your vault. Your accounts stay as they are.",
+      added: "Your vault now has a password.",
+      remove: "Remove password",
+      removeText: (name: string) =>
+        `From then on, only ${name} opens your vault, or your recovery key if ${name} stops working. If you lose both, nobody can recover your codes.`,
+      removed: "Your password was removed.",
+      opened: "2FA Chest has no lock now.",
     },
     key: {
       title: "Recovery key",
+      hasOnlyPasskey:
+        "You have a recovery key. It is the only way back if your passkey stops working, so it can't be turned off.",
       has: "You have a recovery key. It lets you choose a new password if you forget yours.",
       none: "You have no recovery key. If you forget your password, nobody can recover your codes.",
       make: "Make a recovery key",
@@ -315,12 +368,16 @@ export const text = {
     unlockWith: (name: string) => `Unlock with ${name}`,
     waiting: "Waiting for your computer…",
     notDone: "That didn't unlock it. You can try again or use your password.",
+    notDoneAlone: "That didn't unlock it. You can try again.",
+    notConfirmed: "That wasn't confirmed, so nothing was changed. You can try again.",
     due: "Please use your password this time. We ask every two weeks, so you don't forget it.",
     unlockedTitle: "Unlocked",
-    unlocked: "Open 2FA Chest from the toolbar. This window closes by itself.",
+    unlocked: "2FA Chest opens now.",
     beta: "Beta: we have not tested this on Windows. Please report problems.",
     about: (name: string) =>
       `Unlock with ${name} instead of typing your password. Your password always keeps working.`,
+    aboutAlone: (name: string) => `Lock your codes and open them with ${name}.`,
+    isOnAlone: (name: string) => `You unlock with ${name}.`,
     isOn: (name: string) => `You can unlock with ${name}. Your password works too.`,
     turnOn: (name: string) => `Turn on ${name}`,
     turnOff: "Turn it off",

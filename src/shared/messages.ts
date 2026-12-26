@@ -74,6 +74,8 @@ export interface StateView {
   vault: VaultState;
   /** After wrong passwords: when the next attempt is allowed. Milliseconds since 1970. */
   waitUntil: number | null;
+  /** Without one and without a passkey, the vault is always open. */
+  hasPassword: boolean;
   hasRecoveryKey: boolean;
   /** Null unless unlocking with a passkey is on. */
   passkey: PasskeyPlace | null;
@@ -92,21 +94,43 @@ export interface RecoverRequest {
   newRecoveryKey: string;
 }
 
-/** Changes only what is given. The current password is always needed. */
-export interface ChangeLocksRequest {
-  password: string;
-  newPassword?: string;
+/**
+ * Shows that the user is there, before some actions on an open vault: the password, or the
+ * passkey's secret in base64 if there is no password. Empty if there is neither.
+ */
+export interface Proof {
+  password?: string;
+  passkeySecret?: string;
+}
+
+/** `secret` is what the passkey answered, in base64. */
+export type NewPasskey = PasskeyPlace & { secret: string };
+
+export interface SetupRequest {
+  password?: string;
+  recoveryKey?: string;
+  /** Needs a recovery key if there is no password. */
+  passkey?: NewPasskey;
+  /** Must be said if there is neither a password nor a passkey. */
+  noLocks?: true;
+}
+
+/** Changes only what is given. A passkey without a password needs a recovery key. */
+export interface ChangeLocksRequest extends Proof {
+  /** `null` leaves the vault without a password. */
+  newPassword?: string | null;
   /** `null` leaves the vault without a recovery key. */
   newRecoveryKey?: string | null;
-  /** `secret` is what the passkey answered, in base64. `null` turns passkey unlock off. */
-  newPasskey?: (PasskeyPlace & { secret: string }) | null;
+  /** `null` turns passkey unlock off. */
+  newPasskey?: NewPasskey | null;
+  /** Leaves the vault open, without any lock. */
+  noLocks?: true;
 }
 
 /** Commands from the extension's pages to the service worker, each with its answer. */
 export interface PageCommands {
   state: { request: object; reply: StateView };
-  /** Without a recovery key if the user chose to have none. */
-  setup: { request: { password: string; recoveryKey?: string }; reply: null };
+  setup: { request: SetupRequest; reply: null };
   /** Fails unless this is the vault's recovery key. Nothing is unlocked. */
   checkRecoveryKey: { request: { recoveryKey: string }; reply: null };
   recover: { request: RecoverRequest; reply: null };
@@ -114,17 +138,17 @@ export interface PageCommands {
   /** Answers `password-needed` if the password was not used for two weeks. */
   unlockWithPasskey: { request: { secret: string }; reply: null };
   /** Asked for again before some actions, although the vault is open. */
-  checkPassword: { request: { password: string }; reply: null };
+  checkProof: { request: Proof; reply: null };
   changeLocks: { request: ChangeLocksRequest; reply: null };
-  /** Answers `password-needed` if the time gets longer and no password was given. */
-  setAutoLock: { request: { minutes: number; password?: string }; reply: null };
+  /** Answers `password-needed` if the time gets longer and no proof was given. */
+  setAutoLock: { request: { minutes: number } & Proof; reply: null };
   lock: { request: object; reply: null };
   /** The user did something, so the time until auto-lock starts again. */
   touch: { request: object; reply: null };
   view: { request: object; reply: VaultView };
   addAccount: { request: AddRequest; reply: AddReply };
-  /** The only command that hands out a secret. It always needs the password. */
-  showSecret: { request: { id: string; password: string }; reply: SecretView };
+  /** The only command that hands out a secret. It always needs the proof. */
+  showSecret: { request: { id: string } & Proof; reply: SecretView };
   /** Moves a counter-based account on by one. The vault then shows the new code. */
   newCode: { request: { id: string }; reply: null };
   /** The code that a time-based account would show after these changes. Nothing is changed. */
@@ -155,7 +179,7 @@ export interface KeeperCommands {
   /** The versions of the records in memory, or null while locked. No counters yet is 0. */
   status: { request: object; reply: { versions: Record<SealedName, number> | null } };
   create: {
-    request: { password: string; recoveryKey?: string; autoLockMinutes: number };
+    request: SetupRequest & { autoLockMinutes: number };
     reply: VaultHeader;
   };
   checkRecoveryKey: { request: { recoveryKey: string; header: unknown }; reply: null };
@@ -172,14 +196,20 @@ export interface KeeperCommands {
     request: StoredRecords & { secret: string; header: unknown; autoLockMinutes: number };
     reply: null;
   };
-  checkPassword: { request: { password: string; header: unknown }; reply: null };
-  showSecret: { request: { id: string; password: string; header: unknown }; reply: SecretView };
-  /** Returns the header with the new locks for saving. The vault stays open. */
+  /** Opens a vault without locks. Does nothing if it is open already. */
+  open: { request: StoredRecords & { header: unknown }; reply: null };
+  checkProof: { request: Proof & { header: unknown }; reply: null };
+  showSecret: { request: { id: string; header: unknown } & Proof; reply: SecretView };
+  /**
+   * Returns the header with the new locks for saving. The vault stays open. With `isNewKey`,
+   * all records must be sealed again and saved in the same step.
+   */
   changeLocks: {
     request: ChangeLocksRequest & StoredRecords & { header: unknown };
-    reply: VaultHeader;
+    reply: { header: VaultHeader; isNewKey: boolean };
   };
-  setAutoLock: { request: { minutes: number }; reply: null };
+  /** Null for never, which is only for a vault without locks. */
+  setAutoLock: { request: { minutes: number | null }; reply: null };
   lock: { request: object; reply: null };
   touch: { request: object; reply: null };
   view: { request: object; reply: VaultView };

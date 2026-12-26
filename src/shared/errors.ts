@@ -1,6 +1,7 @@
 import { InvalidInputError } from "../core/account";
 import {
   DamagedDataError,
+  UnsoundLocksError,
   WrongPasskeyError,
   WrongPasswordError,
   WrongRecoveryKeyError,
@@ -23,6 +24,7 @@ export function errorCode(error: unknown): ErrorCode {
   if (error instanceof CommandError) return error.code;
   if (error instanceof WrongPasswordError) return "wrong-password";
   if (error instanceof WrongRecoveryKeyError) return "wrong-recovery-key";
+  if (error instanceof UnsoundLocksError) return "invalid";
   if (error instanceof WrongPasskeyError) return "wrong-passkey";
   if (error instanceof DamagedDataError) return "damaged";
   if (error instanceof InvalidInputError) return "invalid";

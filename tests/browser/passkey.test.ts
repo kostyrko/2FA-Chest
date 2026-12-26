@@ -1,62 +1,6 @@
-import type { BrowserContext, Page } from "@playwright/test";
 import { PASSWORD } from "../support/vault";
-import { expect, openRealPopup, test } from "./extension";
-
-type System = "macOS" | "Windows" | "Linux";
-
-/** A page on a computer with this system and a simulated fingerprint reader. */
-async function openSettings(
-  context: BrowserContext,
-  extensionId: string,
-  { system = "macOS" as System, hasPrf = true } = {},
-) {
-  await context.addInitScript((platform) => {
-    Object.defineProperty(navigator, "userAgentData", { configurable: true, value: { platform } });
-  }, system);
-  const page = await context.newPage();
-  const reader = await addReader(context, page, hasPrf);
-  await page.goto(`chrome-extension://${extensionId}/setup/setup.html`);
-  await page.evaluate(
-    (password) =>
-      chrome.runtime.sendMessage({ to: "background", command: "setup", request: { password } }),
-    PASSWORD,
-  );
-  await page.goto(`chrome-extension://${extensionId}/settings/settings.html`);
-  await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();
-  return { page, reader };
-}
-
-async function addReader(context: BrowserContext, page: Page, hasPrf = true) {
-  const devtools = await context.newCDPSession(page);
-  await devtools.send("WebAuthn.enable");
-  const { authenticatorId } = await devtools.send("WebAuthn.addVirtualAuthenticator", {
-    options: {
-      protocol: "ctap2",
-      ctap2Version: "ctap2_1",
-      transport: "internal",
-      hasResidentKey: true,
-      hasUserVerification: true,
-      isUserVerified: true,
-      hasPrf,
-    },
-  });
-  return {
-    count: async () =>
-      (await devtools.send("WebAuthn.getCredentials", { authenticatorId })).credentials.length,
-  };
-}
-
-async function startTurningOn(page: Page, name: string) {
-  await page.getByRole("button", { name: `Turn on ${name}` }).click();
-  await page.getByLabel("Your password now").fill(PASSWORD);
-  await page.getByRole("button", { name: "Continue" }).click();
-  await page.getByRole("button", { name: "Make the passkey" }).click();
-}
-
-const lock = (page: Page) =>
-  page.evaluate(() =>
-    chrome.runtime.sendMessage({ to: "background", command: "lock", request: {} }),
-  );
+import { expect, test } from "./extension";
+import { lock, openSettings, startTurningOn } from "./passkey";
 
 test("turn on Touch ID, unlock with it, and turn it off", async ({ context, extensionId }) => {
   const { page, reader } = await openSettings(context, extensionId);
@@ -117,21 +61,6 @@ test("the small window asks at once and closes itself", async ({ context, extens
   // In the same tab, because the simulated reader belongs to it.
   await page.goto(`chrome-extension://${extensionId}/unlock/unlock.html`);
   await expect(page.getByRole("heading", { name: "Unlocked" })).toBeVisible();
-});
-
-test("the popup opens the small window for it", async ({ context, extensionId }) => {
-  const { page } = await openSettings(context, extensionId);
-  await startTurningOn(page, "Touch ID");
-  await expect(page.getByText("You can now unlock with Touch ID.")).toBeVisible();
-  await lock(page);
-  const site = await context.newPage();
-  await site.goto(`chrome-extension://${extensionId}/icons/32.png`);
-  const popup = await openRealPopup(context, extensionId, site);
-  const opening = context.waitForEvent("page");
-  await popup.click("Unlock with your passkey");
-  const opened = await opening;
-  await expect(opened).toHaveURL(/unlock\/unlock\.html$/);
-  await expect(opened.getByRole("heading", { name: "2FA Chest" })).toBeVisible();
 });
 
 test("a passkey that can't open a vault is not accepted", async ({ context, extensionId }) => {
