@@ -67,6 +67,47 @@ footer button {
   font-size: 15px;
 }
 
+/* The chosen space is the title of the list. */
+.switcher {
+  display: flex;
+  position: relative;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0 10px;
+  border-radius: 10px;
+}
+
+.switcher:hover {
+  background: var(--lid-button);
+}
+
+.switcher select {
+  height: 36px;
+  min-width: 0;
+  /* The arrow stands on the select, so that it opens the list too. */
+  margin-right: -26px;
+  padding: 0 26px 0 0;
+  overflow: hidden;
+  border: 0;
+  appearance: none;
+  background: none;
+  font-size: 15px;
+  font-weight: 700;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+.switcher option {
+  background: var(--surface);
+  color: var(--text);
+}
+
+.switcher .icon {
+  pointer-events: none;
+}
+
 .on-lid.square {
   width: 36px;
   padding: 0;

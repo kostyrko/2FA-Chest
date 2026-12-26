@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DeviceSettings } from "../../src/background/device-settings";
 import { type AskKeeper, VaultService, waitAfter } from "../../src/background/vault-service";
 import { newRecoveryKey } from "../../src/core/recovery-key";
+import { SPACE_COLORS, type SpaceChange } from "../../src/core/spaces";
 import { VaultKeeper } from "../../src/keeper/vault-keeper";
 import { CommandError, errorCode } from "../../src/shared/errors";
 import { SafeStorage } from "../../src/vault/safe-storage";
@@ -394,7 +395,10 @@ test("unexpected device settings fall back to the default", async () => {
     expect(await device.autoLockMinutes()).toBe(5);
     expect(await device.attempts()).toEqual({ wrong: 0, at: 0 });
   }
-  area.data = { device: { autoLockMinutes: 30, attempts: { wrong: -4, at: "x" } } };
+  area.data = {
+    device: { autoLockMinutes: 30, attempts: { wrong: -4, at: "x" }, lastSpace: 7 },
+  };
+  expect(await device.lastSpace()).toBeNull();
   expect(await device.autoLockMinutes()).toBe(30);
   expect(await device.attempts()).toEqual({ wrong: 0, at: 0 });
 });
@@ -436,7 +440,7 @@ describe("editing and deleting", () => {
   });
 
   test("the secret, the id and unknown fields cannot be changed", async () => {
-    const sneaky = { id: "x", secret: "AAAA", spaceId: "x", extra: 1, name: "n" };
+    const sneaky = { id: "x", secret: "AAAA", extra: 1, name: "n" };
     await extension.service.editAccount({ id, changes: sneaky });
     expect(await list()).toMatchObject([{ id, name: "n", code: "94287082" }]);
     expect(JSON.stringify(await list())).not.toContain("extra");
@@ -835,5 +839,98 @@ describe("counter-based codes", () => {
     const pointer = extension.area.data.pointer as { current: Record<string, number> };
     delete pointer.current.counters;
     expect(await codeOf(extension.service.newCode({ id }))).toBe("damaged");
+  });
+});
+
+describe("spaces", () => {
+  const view = () => extension.service.view({});
+  const change = (value: SpaceChange) => extension.service.changeSpaces({ change: value });
+  const names = async () => (await view()).spaces.map(({ name }) => name);
+  const [green = "", blue = ""] = SPACE_COLORS;
+  let personal: string;
+  let work: string;
+  beforeEach(async () => {
+    await extension.service.setup({ password: PASSWORD });
+    await change({ kind: "add", name: " Work ", color: blue });
+    [personal = "", work = ""] = (await view()).spaces.map(({ id }) => id);
+  });
+
+  test("are created, renamed, coloured and ordered, and survive locking", async () => {
+    await change({ kind: "add", name: "Project", color: green });
+    await change({ kind: "edit", id: work, name: "Office", color: green });
+    await change({ kind: "order", id: work, to: 0 });
+    await change({ kind: "order", id: personal, to: 2 });
+    await extension.service.lock({});
+    await extension.service.unlock({ password: PASSWORD });
+    expect(await names()).toEqual(["Office", "Project", "Personal"]);
+    expect((await view()).spaces[0]).toEqual({ id: work, name: "Office", color: green });
+  });
+
+  test("accounts move alone, together, and with a deleted space", async () => {
+    const { service } = extension;
+    const ids = [await extension.add(), await extension.add(), await extension.add()];
+    const where = async () => {
+      const { accounts } = await view();
+      return ids.map((id) => accounts.find((account) => account.id === id)?.spaceId);
+    };
+    const before = (await view()).accounts;
+    await service.editAccount({ id: ids[0] ?? "", changes: { spaceId: work } });
+    expect(await where()).toEqual([work, personal, personal]);
+    await change({ kind: "move-accounts", accounts: ids.slice(1), to: work });
+    expect(await where()).toEqual([work, work, work]);
+    await change({ kind: "move-accounts", accounts: ids.slice(0, 1), to: personal });
+    await change({ kind: "delete", id: work, moveTo: personal });
+    expect(await where()).toEqual([personal, personal, personal]);
+    // Nothing but the space has changed on the way.
+    expect((await view()).accounts).toEqual(before);
+    expect(await names()).toEqual(["Personal"]);
+  });
+
+  test("deleting a space with its accounts leaves the others alone", async () => {
+    const [mine, theirs] = [await extension.add(), await extension.add()];
+    await change({ kind: "move-accounts", accounts: [theirs], to: work });
+    await change({ kind: "delete", id: work, moveTo: null });
+    expect((await view()).accounts.map(({ id }) => id)).toEqual([mine]);
+  });
+
+  test("unusable changes are refused, and change nothing", async () => {
+    const id = await extension.add();
+    const writes = extension.area.writes;
+    for (const bad of [
+      { kind: "add", name: "  ", color: green },
+      { kind: "add", name: "x".repeat(41), color: green },
+      { kind: "add", name: "personal", color: green },
+      { kind: "add", name: "New", color: "url(x)" },
+      { kind: "edit", id: work, name: "PERSONAL", color: green },
+      { kind: "edit", id: "unknown", name: "New", color: green },
+      { kind: "order", id: work, to: 2 },
+      { kind: "order", id: work, to: -1 },
+      { kind: "delete", id: work, moveTo: work },
+      { kind: "delete", id: work, moveTo: "unknown" },
+      { kind: "move-accounts", accounts: [id], to: "unknown" },
+      { kind: "unknown" },
+    ]) {
+      expect(await codeOf(change(bad as SpaceChange)), JSON.stringify(bad)).toBe("invalid");
+    }
+    expect(
+      await codeOf(extension.service.editAccount({ id, changes: { spaceId: "unknown" } })),
+    ).toBe("invalid");
+    // Saving the same again is no change either.
+    await change({ kind: "edit", id: work, name: "Work", color: blue });
+    expect(extension.area.writes).toBe(writes);
+    await change({ kind: "delete", id: work, moveTo: null });
+    expect(await codeOf(change({ kind: "delete", id: personal, moveTo: null }))).toBe("invalid");
+    expect(await names()).toEqual(["Personal"]);
+  });
+
+  test("the last one shown is remembered, and nothing works while locked", async () => {
+    const { service } = extension;
+    expect((await service.state({})).lastSpace).toBeNull();
+    await service.setLastSpace({ id: work });
+    await service.setAutoLock({ minutes: 1 });
+    await service.lock({});
+    expect((await service.state({})).lastSpace).toBe(work);
+    expect(await codeOf(service.setLastSpace({ id: null }))).toBe("locked");
+    expect(await codeOf(change({ kind: "delete", id: work, moveTo: null }))).toBe("locked");
   });
 });

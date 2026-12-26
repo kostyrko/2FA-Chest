@@ -1,11 +1,13 @@
-import { type AccountChanges, accountLabel } from "../core/account";
+import { type AccountChanges, accountLabel, type Space } from "../core/account";
 import { CommandError } from "../shared/errors";
 import type { AccountView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { groupDigits } from "../ui/code";
 import { codeSettings } from "../ui/code-settings";
+import { confirmDanger } from "../ui/confirm";
 import { largeCode } from "../ui/copy-code";
 import { button, field, h } from "../ui/dom";
+import { spaceSelect } from "../ui/space";
 import { pageFrame } from "../ui/steps";
 import { text } from "../ui/text.en";
 import { timeRing } from "../ui/time-ring";
@@ -25,13 +27,14 @@ const messageFor = (error: unknown) => {
 };
 
 async function openAccount(): Promise<void> {
-  const { accounts } = await askBackground("view", {});
+  const { accounts, spaces } = await askBackground("view", {});
   const account = accounts.find(({ id }) => id === location.hash.slice(1));
-  if (account) showEditor(account);
+  if (account) showEditor(account, spaces);
   else showMessage(words.gone);
 }
 
-function showEditor(saved: AccountView): void {
+function showEditor(saved: AccountView, spaces: Space[]): void {
+  const space = spaceSelect(spaces, saved.spaceId);
   const issuerInput = h("input", { type: "text", autocomplete: "off", value: saved.issuer });
   const nameInput = h("input", { type: "text", autocomplete: "off", value: saved.name });
   const issuer = field(text.add.issuer, issuerInput);
@@ -55,6 +58,7 @@ function showEditor(saved: AccountView): void {
       issuer: issuerInput.value.trim(),
       name: nameInput.value.trim(),
       pinned: pinned.checked,
+      spaceId: space.value,
       ...codeSettings,
     };
     const changed = Object.entries(now).filter(
@@ -76,7 +80,7 @@ function showEditor(saved: AccountView): void {
       return;
     }
     // The names are not needed for a code, and one of them may be half typed.
-    const { issuer: _, name: __, pinned: ___, ...codeChanges } = all;
+    const { issuer: _, name: __, pinned: ___, spaceId: ____, ...codeChanges } = all;
     const isChanged = Object.keys(codeChanges).length > 0;
     hint.textContent = isChanged ? words.settingsChanged : words.settingsHint;
     const request = { id: saved.id, changes: codeChanges };
@@ -112,6 +116,7 @@ function showEditor(saved: AccountView): void {
         ]),
     issuer.box,
     field(text.add.name, nameInput).box,
+    ...(spaces.length > 1 ? [h("label", { className: "field" }, text.add.space, space)] : []),
     h("label", { className: "check" }, pinned, words.pinned),
     h(
       "details",
@@ -176,42 +181,21 @@ function showEditor(saved: AccountView): void {
 
 function confirmDelete(account: AccountView): void {
   const label = accountLabel(account);
-  const problem = h("p", { className: "error" });
-  problem.setAttribute("role", "alert");
-  const title = h("h2", { id: "confirm-title" }, words.confirm.title(label));
-  const remove = button(
-    words.confirm.delete,
-    async () => {
-      remove.disabled = true;
+  confirmDanger({
+    title: words.confirm.title(label),
+    content: [h("p", {}, words.confirm.text), h("p", {}, h("strong", {}, words.confirm.noUndo))],
+    keep: words.confirm.keep,
+    confirm: words.confirm.delete,
+    onConfirm: async () => {
       try {
         await askBackground("deleteAccount", { id: account.id });
         showMessage(words.deleted(label));
+        return undefined;
       } catch (error) {
-        problem.textContent = messageFor(error);
-        remove.disabled = false;
+        return messageFor(error);
       }
     },
-    "danger",
-  );
-  const dialog: HTMLDialogElement = h(
-    "dialog",
-    {},
-    title,
-    h("p", {}, words.confirm.text),
-    h("p", {}, h("strong", {}, words.confirm.noUndo)),
-    problem,
-    h(
-      "div",
-      { className: "row" },
-      button(words.confirm.keep, () => dialog.close()),
-      remove,
-    ),
-  );
-  dialog.setAttribute("aria-labelledby", title.id);
-  dialog.addEventListener("close", () => dialog.remove());
-  // Inside the page's content, so that locking removes it too.
-  document.querySelector(".end")?.append(dialog);
-  dialog.showModal();
+  });
 }
 
 runVaultPage({

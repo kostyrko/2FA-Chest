@@ -98,6 +98,9 @@ export const text = {
     settings: "Settings",
     lock: "Lock",
     empty: "No accounts yet.",
+    emptySpace: "No accounts in this space yet.",
+    space: "Space",
+    allSpaces: "All spaces",
     add: "Add account",
     search: "Search accounts",
     nothingFound: (query: string) => `Nothing found for “${query}”.`,
@@ -125,6 +128,7 @@ export const text = {
     manual: "Enter by hand",
     next: "Continue",
     issuer: "Site or company",
+    space: "Space",
     name: "Account name",
     secret: "Secret",
     advanced: "Advanced",
@@ -216,8 +220,53 @@ export const text = {
     hides: (seconds: number) => `Hidden again in ${seconds} s`,
     hide: "Hide now",
   },
+  spaces: {
+    title: "Spaces",
+    about:
+      "Spaces keep accounts apart, such as personal and work. With two or more, you switch between them at the top of the popup. One password opens them all.",
+    count: (accounts: number) => (accounts === 1 ? "1 account" : `${accounts} accounts`),
+    add: "New space",
+    create: "Create space",
+    created: (name: string) => `${name} was created.`,
+    suggestions: ["Personal", "Work", "Project"],
+    name: "Name",
+    colour: "Colour",
+    /** In the order of the colours in core/spaces.ts. */
+    colours: ["Green", "Blue", "Violet", "Pink", "Red", "Orange", "Olive", "Grey"],
+    edit: "Edit",
+    editLabel: (name: string) => `Edit ${name}`,
+    editTitle: "Edit space",
+    up: (name: string) => `Move ${name} up`,
+    down: (name: string) => `Move ${name} down`,
+    moveTitle: "Move accounts",
+    moveTo: "Move to",
+    move: "Move",
+    moved: (accounts: number, space: string) =>
+      accounts === 1
+        ? `1 account was moved to ${space}.`
+        : `${accounts} accounts were moved to ${space}.`,
+    last: "This is your only space, so it can't be deleted.",
+    delete: "Delete space",
+    confirm: (name: string) => `Delete ${name}?`,
+    isEmpty: "It has no accounts.",
+    has: (accounts: number) =>
+      accounts === 1
+        ? "It has 1 account. What should happen to it?"
+        : `It has ${accounts} accounts. What should happen to them?`,
+    keepAccounts: "Move to this space:",
+    dropAccounts: (accounts: number) => (accounts === 1 ? "Delete it too" : "Delete them too"),
+    dropWarning:
+      "You can't undo this yet. The sites may still ask for these codes, so first turn off 2FA there.",
+    deleted: (name: string) => `${name} was deleted.`,
+    problems: {
+      empty: "Enter a name.",
+      taken: "You already have a space with this name.",
+      none: "Tick the accounts that you want to move.",
+    },
+  },
   settings: {
     title: "Settings",
+    spaces: "Manage spaces",
     locking: "Locking",
     autoLock: "Lock after this time without use",
     minutes: (minutes: number) => (minutes === 1 ? "1 minute" : `${minutes} minutes`),

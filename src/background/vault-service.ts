@@ -60,7 +60,8 @@ export class VaultService implements Handlers<PageCommands> {
 
   state: Handlers<PageCommands>["state"] = async () => {
     const autoLockMinutes = await this.#options.device.autoLockMinutes();
-    const closed = { waitUntil: null, hasRecoveryKey: false, autoLockMinutes };
+    const lastSpace = await this.#options.device.lastSpace();
+    const closed = { waitUntil: null, hasRecoveryKey: false, autoLockMinutes, lastSpace };
     let stored: Stored | undefined;
     try {
       stored = await this.#stored();
@@ -75,6 +76,7 @@ export class VaultService implements Handlers<PageCommands> {
       waitUntil: await this.#waitUntil(),
       hasRecoveryKey: hasRecoveryKey(stored.header),
       autoLockMinutes,
+      lastSpace,
     };
   };
 
@@ -210,6 +212,22 @@ export class VaultService implements Handlers<PageCommands> {
       await this.#syncKeeper();
       await this.#options.askKeeper("deleteAccount", request);
       await this.#save(["vault"]);
+      return null;
+    });
+
+  changeSpaces: Handlers<PageCommands>["changeSpaces"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { changed } = await this.#options.askKeeper("changeSpaces", request);
+      if (changed) await this.#save(["vault"]);
+      return null;
+    });
+
+  setLastSpace: Handlers<PageCommands>["setLastSpace"] = ({ id }) =>
+    this.#inTurn(async () => {
+      await this.#openedVault();
+      if (id !== null && typeof id !== "string") throw new CommandError("invalid");
+      await this.#options.device.setLastSpace(id);
       return null;
     });
 

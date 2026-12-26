@@ -17,8 +17,3 @@ section h2 {
 section select {
   max-width: 240px;
 }
-
-.saved {
-  color: var(--action);
-  font-weight: 600;
-}
