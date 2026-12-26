@@ -1496,3 +1496,42 @@ describe("import", () => {
     expect(link).toContain("counter=4");
   });
 });
+
+describe("labels", () => {
+  test("are set, trimmed, removed and undone, and an unchanged account saves nothing", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    await extension.add();
+    const account = async () => (await service.view({})).accounts[0];
+    const id = (await account())?.id ?? "";
+    await service.editAccount({ id, changes: { environment: " staging ", role: "buyer" } });
+    expect(await account()).toMatchObject({ environment: "staging", role: "buyer" });
+    const { version } = await service.undoList({});
+    await service.editAccount({ id, changes: { environment: "staging", role: "buyer" } });
+    await service.editAccount({ id, changes: {} });
+    expect((await service.undoList({})).version).toBe(version);
+
+    await service.editAccount({ id, changes: { environment: "" } });
+    expect(await account()).not.toHaveProperty("environment");
+    expect(await account()).toMatchObject({ role: "buyer" });
+    const { changes, version: now } = await service.undoList({});
+    await service.undo({ version: now, before: changes[0]?.before ?? 0 });
+    expect(await account()).toMatchObject({ environment: "staging", role: "buyer" });
+    const tooLong = { environment: "x".repeat(31) };
+    expect(await codeOf(service.editAccount({ id, changes: tooLong }))).toBe("invalid");
+  });
+
+  test("the switch is kept on this computer, and the filter only until the lock", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    expect((await service.state({})).workbench).toBe(false);
+    await service.setWorkbench({ on: true });
+    await service.setFilter({ environment: "secret-project", role: null });
+    expect((await service.view({})).filter).toEqual({ environment: "secret-project", role: null });
+    expect(JSON.stringify(await extension.area.get(null))).not.toContain("secret-project");
+    await service.lock({});
+    expect((await service.state({})).workbench).toBe(true);
+    await service.unlock({ password: PASSWORD });
+    expect((await service.view({})).filter).toEqual({ environment: null, role: null });
+  });
+});

@@ -1,4 +1,4 @@
-import type { AccountChanges, NewAccount, Space } from "../core/account";
+import type { AccountChanges, Labels, NewAccount, Space } from "../core/account";
 import type { ExportPart } from "../core/google-export";
 import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
 import type { RestoreChoice } from "../core/restore";
@@ -6,7 +6,7 @@ import type { SpaceChange } from "../core/spaces";
 import type { Encrypted, PasskeyPlace, VaultHeader } from "../vault/encryption";
 
 /** What a page may know about an account. The secret is not among it. */
-export interface AccountView {
+export interface AccountView extends Labels {
   id: string;
   spaceId: string;
   issuer: string;
@@ -28,8 +28,15 @@ export interface AccountView {
 export interface VaultView {
   spaces: Space[];
   accounts: AccountView[];
+  filter: LabelFilter;
   /** How many accounts are not in a checked backup, and when one was last checked. */
   backup: { missing: number; checkedAt: string | null };
+}
+
+/** Which accounts the list shows in Workbench. Null shows all. */
+export interface LabelFilter {
+  environment: string | null;
+  role: string | null;
 }
 
 export interface SecretView {
@@ -95,6 +102,8 @@ export interface StateView {
   lastSpace: string | null;
   /** The reminder about backups stays away until more accounts than this are missing in one. */
   reminderHiddenFor: number;
+  /** Whether the tools for testers are shown. */
+  workbench: boolean;
 }
 
 /** Everything needed to get back in without the old password, so it happens in one step. */
@@ -156,7 +165,7 @@ export interface BackupCheck {
 export type OpenFileRequest = { file: string } & ({ passphrase: string } | { recoveryKey: string });
 
 /** One side of an account that differs. The secret itself is not among it. */
-export interface AccountSummary {
+export interface AccountSummary extends Labels {
   issuer: string;
   name: string;
   hash: OtpHash;
@@ -278,6 +287,9 @@ export interface PageCommands {
   undo: { request: { version: number; before: number }; reply: null };
   /** Removes a deleted account from the earlier versions as well. */
   removeForGood: { request: { id: string }; reply: null };
+  setWorkbench: { request: { on: boolean }; reply: null };
+  /** Remembered until the next lock, because labels must not be stored unencrypted. */
+  setFilter: { request: LabelFilter; reply: null };
   hideBackupReminder: { request: { missing: number }; reply: null };
 }
 
@@ -341,6 +353,7 @@ export interface KeeperCommands {
   editAccount: { request: EditRequest; reply: { changed: boolean } };
   deleteAccount: { request: { id: string }; reply: null };
   changeSpaces: { request: { change: SpaceChange }; reply: { changed: boolean } };
+  setFilter: { request: LabelFilter; reply: null };
   previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
   newCode: { request: { id: string }; reply: null };
   makeBackup: { request: BackupRequest & Proof & { header: unknown }; reply: { file: string } };

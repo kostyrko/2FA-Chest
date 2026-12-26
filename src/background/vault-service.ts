@@ -68,7 +68,8 @@ export class VaultService implements Handlers<PageCommands> {
     const lastSpace = await this.#options.device.lastSpace();
     const isPasswordDue = await this.#options.device.isPasswordDue();
     const reminderHiddenFor = await this.#options.device.reminderHiddenFor();
-    const always = { autoLockMinutes, lastSpace, reminderHiddenFor };
+    const workbench = await this.#options.device.workbench();
+    const always = { autoLockMinutes, lastSpace, reminderHiddenFor, workbench };
     const keys = { hasRecoveryKey: false, canKeyOpenBackups: false };
     const locks = { hasPassword: false, passkey: null, ...keys };
     const closed = { waitUntil: null, isPasswordDue: false, ...locks, ...always };
@@ -386,6 +387,21 @@ export class VaultService implements Handlers<PageCommands> {
       await this.#openedVault();
       if (!Number.isSafeInteger(missing)) throw new CommandError("invalid");
       await this.#options.device.setReminderHiddenFor(missing);
+      return null;
+    });
+
+  setWorkbench: Handlers<PageCommands>["setWorkbench"] = ({ on }) =>
+    this.#inTurn(async () => {
+      await this.#openedVault();
+      if (typeof on !== "boolean") throw new CommandError("invalid");
+      await this.#options.device.setWorkbench(on);
+      return null;
+    });
+
+  setFilter: Handlers<PageCommands>["setFilter"] = (filter) =>
+    this.#inTurn(async () => {
+      await this.#openedVault();
+      await this.#options.askKeeper("setFilter", filter);
       return null;
     });
 

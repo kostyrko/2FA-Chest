@@ -21,6 +21,9 @@ export interface Account {
   /** Only for time-based codes. */
   periodSeconds?: number;
   sites: AllowedSite[];
+  /** Labels for testers, such as "staging" and "buyer". Missing if there is none. */
+  environment?: string;
+  role?: string;
   pinned: boolean;
   order: number;
   createdAt: string;
@@ -37,10 +40,29 @@ export type NewAccount = Pick<
 export const accountLabel = ({ issuer, name }: { issuer: string; name: string }) =>
   [issuer, name].filter(Boolean).join(", ");
 
+export const LABELS = ["environment", "role"] as const;
+export type Labels = Pick<Account, (typeof LABELS)[number]>;
+export const LONGEST_LABEL = 30;
+
+/** Copies only the labels. One that is empty is left out. */
+export function checkLabels(value: Labels): Labels {
+  const labels: Labels = {};
+  for (const label of LABELS) {
+    const text = value[label] ?? "";
+    if (typeof text !== "string" || text.trim().length > LONGEST_LABEL) {
+      throw new InvalidInputError(`Invalid ${label}`);
+    }
+    if (text.trim() !== "") labels[label] = text.trim();
+  }
+  return labels;
+}
+
 /** What can be changed later. The secret is not here: a new secret is a new account. */
 export type AccountChanges = Partial<
   Pick<Account, "spaceId" | "issuer" | "name" | "hash" | "digits" | "periodSeconds" | "pinned">
->;
+> &
+  /** An empty text removes the label. */
+  Labels;
 
 /** Takes over only the known fields that were given, and checks the account as a whole. */
 export function changeAccount(account: Account, value: unknown): Account {
@@ -48,15 +70,22 @@ export function changeAccount(account: Account, value: unknown): Account {
   const { pinned = account.pinned, ...others } = value as AccountChanges;
   if (typeof pinned !== "boolean") throw new InvalidInputError("Invalid pin");
   const { type, secret } = account;
+  const { environment: _, role: __, ...unlabelled } = account;
   // Only `NewAccount` has a counter, so an edit cannot turn it back.
-  const { counter: _, ...checked } = checkNewAccount({
+  const { counter: ___, ...checked } = checkNewAccount({
     ...account,
     ...others,
     type,
     secret,
     counter: 0,
   });
-  return { ...account, ...checked, pinned };
+  const labels = checkLabels({
+    ...account,
+    ...(others.environment === undefined ? {} : { environment: others.environment }),
+    ...(others.role === undefined ? {} : { role: others.role }),
+  });
+  // The labels come last, so that an unchanged account is written just as before.
+  return { ...unlabelled, ...checked, pinned, ...labels };
 }
 
 export interface Space {

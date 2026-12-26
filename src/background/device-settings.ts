@@ -17,6 +17,7 @@ interface Stored {
   lastSpace?: unknown;
   passwordUsedAt?: unknown;
   reminderHiddenFor?: unknown;
+  workbench?: unknown;
 }
 
 /**
@@ -78,6 +79,14 @@ export class DeviceSettings {
 
   async setReminderHiddenFor(reminderHiddenFor: number): Promise<void> {
     await this.#area.set({ [KEY]: { ...(await this.#read()), reminderHiddenFor } });
+  }
+
+  async workbench(): Promise<boolean> {
+    return (await this.#read()).workbench === true;
+  }
+
+  async setWorkbench(workbench: boolean): Promise<void> {
+    await this.#area.set({ [KEY]: { ...(await this.#read()), workbench } });
   }
 
   async #read(): Promise<Stored> {

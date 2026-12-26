@@ -1,4 +1,4 @@
-import { accountLabel, type Space } from "../core/account";
+import { accountLabel, LABELS, type Space } from "../core/account";
 import { CommandError } from "../shared/errors";
 import type { AccountView, VaultView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
@@ -6,6 +6,7 @@ import { groupDigits } from "../ui/code";
 import { codeButton, copying } from "../ui/copy-code";
 import { button, h } from "../ui/dom";
 import { icon } from "../ui/icons";
+import { isSameLabel, labelledName, labelsIn, labelTags } from "../ui/labels";
 import { spaceDot, spaceSelect } from "../ui/space";
 import { text } from "../ui/text.en";
 import { timeRing } from "../ui/time-ring";
@@ -28,7 +29,12 @@ export async function accountList(
 ): Promise<HTMLElement> {
   let view: VaultView = await askBackground("view", {});
   const { spaces } = view;
-  const { lastSpace, hasPassword, passkey, reminderHiddenFor } = await askBackground("state", {});
+  const { lastSpace, hasPassword, passkey, reminderHiddenFor, workbench } = await askBackground(
+    "state",
+    {},
+  );
+  // Without Workbench nobody would see why accounts are missing.
+  const filter = workbench ? view.filter : { environment: null, role: null };
   // Null shows all spaces, as it does when the last one was deleted.
   let chosen = spaces.find(({ id }) => id === lastSpace)?.id ?? null;
   const search = h("input", { type: "search", placeholder: words.search, spellcheck: false });
@@ -45,6 +51,9 @@ export async function accountList(
   const add = button("", () => onAdd(spaces, chosen ?? spaces[0]?.id ?? ""));
   add.append(icon("add"), words.add);
   const lid = h("header", { className: "lid" });
+  const mode = workbench ? [h("p", { className: "mode" }, text.workbench.title)] : [];
+  lid.classList.toggle("workbench", workbench);
+  const filters = h("div", { className: "filters" });
   const top = h(
     "div",
     { className: "row" },
@@ -90,21 +99,58 @@ export async function accountList(
     // Where accounts of several spaces can stand together, each one says where it belongs.
     const isMixed = spaces.length > 1 && (query !== "" || chosen === null);
     const spaceOf = (account: AccountView) => (isMixed ? spaceName(account, view) : "");
-    const first = view.accounts.find(isHere);
+    if (workbench) drawFilters(view.accounts.filter(isHere));
+    const isWanted = (account: AccountView) =>
+      isHere(account) &&
+      LABELS.every((label) => filter[label] === null || isSameLabel(account[label], filter[label]));
+    const isFiltered = LABELS.some((label) => filter[label] !== null);
+    const labels = (account: AccountView) => (workbench ? labelTags(account) : []);
+    const first = view.accounts.find(isWanted);
     onLid =
-      query === "" && first?.pinned ? pinnedAccount(first, spaceOf(first), newCode) : undefined;
-    lid.replaceChildren(top, ...(onLid ? [onLid.element] : []));
+      query === "" && first?.pinned
+        ? pinnedAccount(first, spaceOf(first), labels(first), newCode)
+        : undefined;
+    lid.replaceChildren(...mode, top, ...(onLid ? [onLid.element] : []));
     lid.classList.toggle("has-latch", onLid !== undefined);
     const found = view.accounts.filter(
-      (account) => account.id !== onLid?.id && isHere(account) && matches(account, view, query),
+      (account) =>
+        account.id !== onLid?.id && isWanted(account) && matches(account, view, query, workbench),
     );
-    rows = found.map((account) => accountRow(account, spaceOf(account), newCode));
+    rows = found.map((account) => accountRow(account, spaceOf(account), labels(account), newCode));
     if (rows.length > 0) list.replaceChildren(...rows.map((row) => row.element));
     else {
       const empty = view.accounts.length > 0 ? words.emptySpace : words.empty;
-      const message = query === "" ? empty : words.nothingFound(query);
+      const unfiltered = query === "" ? empty : words.nothingFound(query);
+      const message = isFiltered ? text.workbench.nothing : unfiltered;
       list.replaceChildren(...(onLid ? [] : [h("li", { className: "none" }, message)]));
     }
+  };
+  /** Offers the labels that the accounts have, and the chosen one even if none has it. */
+  const drawFilters = (accounts: AccountView[]) => {
+    const selects = LABELS.flatMap((label) => {
+      const chosen = filter[label];
+      const inUse = labelsIn(accounts, label);
+      if (chosen !== null && !inUse.some((each) => isSameLabel(each, chosen))) inUse.push(chosen);
+      if (inUse.length === 0) return [];
+      const select = h(
+        "select",
+        {},
+        h("option", { value: "" }, text.workbench.all[label]),
+        ...inUse.map((each) =>
+          h("option", { value: each, selected: isSameLabel(each, chosen) }, each),
+        ),
+      );
+      select.setAttribute("aria-label", text.workbench[label]);
+      select.addEventListener("change", () => {
+        filter[label] = select.value || null;
+        askBackground("setFilter", filter).catch(() => {});
+        draw();
+        filters.querySelector<HTMLElement>(`[data-label="${label}"]`)?.focus();
+      });
+      select.dataset.label = label;
+      return [select];
+    });
+    filters.replaceChildren(...selects);
   };
   search.addEventListener("input", draw);
   search.addEventListener("keydown", (event) => {
@@ -119,6 +165,7 @@ export async function accountList(
     ...(view.accounts.length > 0
       ? [h("div", { className: "search" }, icon("search"), search)]
       : []),
+    ...(workbench ? [filters] : []),
     problem,
     list,
     ...(view.backup.missing > reminderHiddenFor ? [backupReminder(view.backup.missing)] : []),
@@ -177,9 +224,17 @@ function backupReminder(missing: number): HTMLElement {
   return reminder;
 }
 
-function matches(account: AccountView, view: VaultView, query: string): boolean {
-  const searched =
-    `${account.issuer} ${account.name} ${spaceName(account, view)}`.toLocaleLowerCase();
+function matches(
+  account: AccountView,
+  view: VaultView,
+  query: string,
+  workbench: boolean,
+): boolean {
+  const { issuer, name } = account;
+  const labels = workbench ? LABELS.map((label) => account[label] ?? "") : [];
+  const searched = [issuer, name, spaceName(account, view), ...labels]
+    .join(" ")
+    .toLocaleLowerCase();
   return query
     .toLocaleLowerCase()
     .split(/\s+/)
@@ -211,7 +266,12 @@ function switcher(spaces: Space[], start: string | null, onChange: (id: string |
 type NewCode = (id: string) => Promise<void>;
 
 /** The first pinned account, with its code on the lid and copying as the main action. */
-function pinnedAccount(first: AccountView, space: string, newCode: NewCode): Shown {
+function pinnedAccount(
+  first: AccountView,
+  space: string,
+  tags: HTMLElement[],
+  newCode: NewCode,
+): Shown {
   const code = codeOf(first, "code large");
   const below = h("div", { className: "below" });
   let isCopied = false;
@@ -253,7 +313,7 @@ function pinnedAccount(first: AccountView, space: string, newCode: NewCode): Sho
     h(
       "div",
       { className: "pinned" },
-      h("div", { className: "row" }, ...namesOf(first, space)),
+      h("div", { className: "row" }, ...namesOf(first, space), ...tags),
       h(
         "div",
         { className: "row" },
@@ -284,7 +344,13 @@ function pinnedAccount(first: AccountView, space: string, newCode: NewCode): Sho
 }
 
 /** The whole row copies the code. Editing is a second button beside it. */
-function accountRow(first: AccountView, space: string, newCode: NewCode): Shown {
+function accountRow(
+  first: AccountView,
+  space: string,
+  tags: HTMLElement[],
+  newCode: NewCode,
+): Shown {
+  const label = tags.length > 0 ? labelledName(first) : accountLabel(first);
   const code = codeOf(first, "code");
   const below = h("span", { className: "below" });
   let isCopied = false;
@@ -300,8 +366,8 @@ function accountRow(first: AccountView, space: string, newCode: NewCode): Shown 
     isCopied = false;
     copyButton.classList.remove("copied");
     copyButton.title = hasCode ? text.code.copyTitle : words.newCode;
-    const label = hasCode ? words.copyLabel : words.newCodeLabel;
-    copyButton.setAttribute("aria-label", label(accountLabel(first)));
+    const heading = hasCode ? words.copyLabel : words.newCodeLabel;
+    copyButton.setAttribute("aria-label", heading(label));
   };
   const { heard, copy } = copying(
     () => code.current().code,
@@ -322,6 +388,8 @@ function accountRow(first: AccountView, space: string, newCode: NewCode): Shown 
     h("span", { className: "what" }, code.element, ask, below),
     code.ring,
     symbol,
+    // On a line of their own, because beside the code there is room for a few letters only.
+    ...(tags.length > 0 ? [h("span", { className: "tags" }, ...tags)] : []),
   );
   code.describe(copyButton);
   const update = (fresh: AccountView | undefined) => {

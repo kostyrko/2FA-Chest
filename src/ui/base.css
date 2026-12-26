@@ -11,6 +11,7 @@
   --action: light-dark(#14684a, #74d3ab);
   --attention: light-dark(#8a5200, #f5b95f);
   --danger: light-dark(#b3261e, #ff8a80);
+  --workbench: light-dark(#5b3fa8, #bca9f7);
   /* The lid and its latch look the same in light and dark. */
   --lid: #0f5b41;
   --on-lid: #ffffff;
@@ -131,6 +132,10 @@ h1:focus {
   border-radius: 0 0 28px 28px;
   background: var(--lid);
   color: var(--on-lid);
+}
+
+.lid.workbench {
+  --lid: #4a3390;
 }
 
 .lid :focus-visible:not(h1) {

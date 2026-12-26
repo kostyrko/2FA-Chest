@@ -2,8 +2,10 @@ import {
   type Account,
   accountLabel,
   changeAccount,
+  checkLabels,
   checkNewAccount,
   InvalidInputError,
+  type Labels,
   type VaultData,
 } from "../core/account";
 import { type BackupContent, backupContent, codeSettings, compareBackup } from "../core/backup";
@@ -24,6 +26,7 @@ import type {
   Handlers,
   ImportView,
   KeeperCommands,
+  LabelFilter,
   Proof,
   SealedName,
   StoredRecord,
@@ -116,6 +119,7 @@ interface Unlocked extends Contents {
   /** The backup that the user is looking at, before restoring from it. */
   opened?: { token: string; content: BackupContent };
   collected: Collected;
+  filter: LabelFilter;
 }
 
 export interface KeeperOptions {
@@ -280,7 +284,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   };
 
   view = async () => {
-    const { vault, counters, asked } = this.#required();
+    const { vault, counters, asked, filter } = this.#required();
     const { data } = vault;
     const now = this.#options.clock();
     const accounts = await Promise.all(
@@ -293,7 +297,17 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     this.#required();
     const { checkedAt = null, accounts: saved = {} } = counters.backup ?? {};
     const missing = data.accounts.filter((each) => saved[each.id] !== codeSettings(each)).length;
-    return { spaces: data.spaces, accounts, backup: { missing, checkedAt } };
+    return { spaces: data.spaces, accounts, filter, backup: { missing, checkedAt } };
+  };
+
+  setFilter: Handlers<KeeperCommands>["setFilter"] = async (filter) => {
+    const labels = {
+      ...(filter.environment === null ? {} : { environment: filter.environment }),
+      ...(filter.role === null ? {} : { role: filter.role }),
+    };
+    const { environment = null, role = null } = checkLabels(labels);
+    this.#use().filter = { environment, role };
+    return null;
   };
 
   addAccount: Handlers<KeeperCommands>["addAccount"] = async (request) => {
@@ -648,6 +662,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       ...contents,
       pending: {},
       collected: nothingCollected(),
+      filter: { environment: null, role: null },
       asked: new Set(),
     };
     this.#use();
@@ -815,16 +830,14 @@ function draftsIn({ single, parts }: Collected): { id: string; draft: Draft }[] 
   );
 }
 
-const summaryOf = ({
-  issuer,
-  name,
-  hash,
-  digits,
-  periodSeconds,
-}: Account | Draft): AccountSummary => ({
-  ...{ issuer, name, hash, digits },
-  ...(periodSeconds === undefined ? {} : { periodSeconds }),
-});
+const summaryOf = (account: Account | Draft): AccountSummary => {
+  const { issuer, name, hash, digits, periodSeconds } = account;
+  return {
+    ...{ issuer, name, hash, digits },
+    ...checkLabels(account as Labels),
+    ...(periodSeconds === undefined ? {} : { periodSeconds }),
+  };
+};
 
 function checkSpace({ spaces }: VaultData, { spaceId }: { spaceId: string }): void {
   if (!spaces.some(({ id }) => id === spaceId)) throw new InvalidInputError("Unknown space");
@@ -845,7 +858,7 @@ const inOrder = (accounts: Account[]) =>
 async function viewOf(account: Account, now: number, counter?: number): Promise<AccountView> {
   const { id, spaceId, type, issuer, name, pinned, hash, digits, periodSeconds } = account;
   const settings = { secret: fromBase64(account.secret), hash, digits };
-  const shown = { id, spaceId, type, issuer, name, pinned, hash, digits };
+  const shown = { id, spaceId, type, issuer, name, pinned, hash, digits, ...checkLabels(account) };
   if (periodSeconds === undefined) {
     const code = counter === undefined ? "" : await hotp(settings, counter);
     return { ...shown, code, nextCode: "", codeEndsAt: null };

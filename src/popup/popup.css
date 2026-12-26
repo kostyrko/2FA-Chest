@@ -337,3 +337,62 @@ footer {
   padding: 0 9px;
   background: none;
 }
+
+/* The word stands beside the colour, so the mode never depends on colour alone. */
+.lid .mode {
+  color: var(--on-lid-quiet);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  line-height: 16px;
+  text-transform: uppercase;
+}
+
+.filters {
+  display: flex;
+  gap: 8px;
+  padding: 0 16px 10px;
+}
+
+.filters:empty {
+  display: none;
+}
+
+.filters select {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 10px;
+}
+
+.accounts .copy:has(.tags) {
+  flex-wrap: wrap;
+  row-gap: 4px;
+}
+
+.accounts .tags {
+  display: flex;
+  flex: 0 0 100%;
+  gap: 4px;
+  min-width: 0;
+}
+
+.tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding: 0 7px;
+  border: 1px solid var(--workbench);
+  border-radius: 9px;
+  color: var(--workbench);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lid .tag {
+  border-color: currentcolor;
+  color: var(--on-lid);
+}

@@ -26,7 +26,7 @@ async function showSettings(done?: { section: Section; message: string }): Promi
   // A finished change is not an interrupted one, even if the vault is locked right now.
   if (done) underWay = false;
   const state = await askBackground("state", {});
-  const { vault, autoLockMinutes, hasPassword, passkey } = state;
+  const { vault, autoLockMinutes, hasPassword, passkey, workbench } = state;
   const isOpen = !hasPassword && !passkey;
   const backup = vault === "unlocked" ? (await askBackground("view", {})).backup : null;
   const system = await passkeySystem();
@@ -89,6 +89,7 @@ async function showSettings(done?: { section: Section; message: string }): Promi
           }),
         ),
       ),
+      section(text.workbench.title, ...workbenchSwitch(workbench)),
       section(
         words.password.title,
         h(
@@ -146,6 +147,26 @@ function backupSection({ missing, checkedAt }: VaultView["backup"]): Node[] {
       button(own.restore, open("restore.html")),
     ),
   ];
+}
+
+function workbenchSwitch(isOn: boolean): Node[] {
+  const own = text.workbench;
+  const box = h("input", { type: "checkbox", checked: isOn });
+  const status = h("p", { className: "saved" });
+  status.setAttribute("role", "status");
+  const problem = h("p", { className: "error" });
+  problem.setAttribute("role", "alert");
+  box.addEventListener("change", async () => {
+    status.textContent = problem.textContent = "";
+    try {
+      await askBackground("setWorkbench", { on: box.checked });
+      status.textContent = box.checked ? own.turnedOn : own.turnedOff;
+    } catch (error) {
+      box.checked = !box.checked;
+      problem.textContent = messageFor(error);
+    }
+  });
+  return [h("p", {}, own.text), h("label", { className: "check" }, box, own.on), status, problem];
 }
 
 function keySection({ hasPassword, hasRecoveryKey }: StateView, status: HTMLElement): Node[] {

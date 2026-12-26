@@ -1,4 +1,10 @@
-import { type AccountChanges, accountLabel, type Space } from "../core/account";
+import {
+  type AccountChanges,
+  accountLabel,
+  LABELS,
+  LONGEST_LABEL,
+  type Space,
+} from "../core/account";
 import { CommandError } from "../shared/errors";
 import type { AccountView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
@@ -7,6 +13,7 @@ import { codeSettings } from "../ui/code-settings";
 import { confirmDanger } from "../ui/confirm";
 import { largeCode } from "../ui/copy-code";
 import { button, field, h } from "../ui/dom";
+import { labelsIn } from "../ui/labels";
 import { spaceSelect } from "../ui/space";
 import { pageFrame } from "../ui/steps";
 import { text } from "../ui/text.en";
@@ -30,15 +37,18 @@ const messageFor = (error: unknown) => {
 async function openAccount(): Promise<void> {
   const { accounts, spaces } = await askBackground("view", {});
   const account = accounts.find(({ id }) => id === location.hash.slice(1));
-  if (account) showEditor(account, spaces);
+  const { workbench } = await askBackground("state", {});
+  if (account) showEditor(account, spaces, workbench ? accounts : null);
   else showMessage(words.gone);
 }
 
-function showEditor(saved: AccountView, spaces: Space[]): void {
+/** `labelled` are the accounts whose labels are suggested, or null without Workbench. */
+function showEditor(saved: AccountView, spaces: Space[], labelled: AccountView[] | null): void {
   const space = spaceSelect(spaces, saved.spaceId);
   const issuerInput = h("input", { type: "text", autocomplete: "off", value: saved.issuer });
   const nameInput = h("input", { type: "text", autocomplete: "off", value: saved.name });
   const issuer = field(text.add.issuer, issuerInput);
+  const labels = labelled ? labelFields(saved, labelled) : null;
   const pinned = h("input", { type: "checkbox", checked: saved.pinned });
   const settings = codeSettings("editing", saved);
   const code = h("span", { className: "code large" });
@@ -55,15 +65,17 @@ function showEditor(saved: AccountView, spaces: Space[]): void {
     if (!chosen) return undefined;
     // The counter is not on this page. It goes on from where it is.
     const { counter: _, ...codeSettings } = chosen;
+    const before = { environment: "", role: "", ...saved };
     const now = {
       issuer: issuerInput.value.trim(),
       name: nameInput.value.trim(),
       pinned: pinned.checked,
       spaceId: space.value,
       ...codeSettings,
+      ...labels?.read(),
     };
     const changed = Object.entries(now).filter(
-      ([key, value]) => value !== saved[key as keyof typeof now],
+      ([key, value]) => value !== before[key as keyof typeof now],
     );
     return Object.fromEntries(changed);
   };
@@ -81,7 +93,12 @@ function showEditor(saved: AccountView, spaces: Space[]): void {
       return;
     }
     // The names are not needed for a code, and one of them may be half typed.
-    const { issuer: _, name: __, pinned: ___, spaceId: ____, ...codeChanges } = all;
+    const { hash, digits, periodSeconds: seconds } = all;
+    const codeChanges = {
+      ...(hash ? { hash } : {}),
+      ...(digits ? { digits } : {}),
+      ...(seconds ? { periodSeconds: seconds } : {}),
+    };
     const isChanged = Object.keys(codeChanges).length > 0;
     hint.textContent = isChanged ? words.settingsChanged : words.settingsHint;
     const request = { id: saved.id, changes: codeChanges };
@@ -118,6 +135,7 @@ function showEditor(saved: AccountView, spaces: Space[]): void {
     issuer.box,
     field(text.add.name, nameInput).box,
     ...(spaces.length > 1 ? [h("label", { className: "field" }, text.add.space, space)] : []),
+    ...(labels?.boxes ?? []),
     h("label", { className: "check" }, pinned, words.pinned),
     h(
       "details",
@@ -178,6 +196,39 @@ function showEditor(saved: AccountView, spaces: Space[]): void {
     }, 250);
   };
   open();
+}
+
+function labelFields(saved: AccountView, accounts: AccountView[]) {
+  const own = text.workbench;
+  const fields = LABELS.map((label) => {
+    const known = labelsIn(
+      [...accounts, ...own.suggested[label].map((each) => ({ [label]: each }))],
+      label,
+    );
+    const input = h("input", {
+      type: "text",
+      autocomplete: "off",
+      maxLength: LONGEST_LABEL,
+      value: saved[label] ?? "",
+    });
+    const list = h(
+      "datalist",
+      { id: `known-${label}` },
+      ...known.map((value) => h("option", { value })),
+    );
+    input.setAttribute("list", list.id);
+    const { box } = field(own[label], input);
+    box.append(list);
+    return { label, input, box };
+  });
+  return {
+    boxes: fields.map(({ box }) => box),
+    read: () =>
+      Object.fromEntries(fields.map(({ label, input }) => [label, input.value.trim()])) as Record<
+        (typeof LABELS)[number],
+        string
+      >,
+  };
 }
 
 function confirmDelete(account: AccountView): void {

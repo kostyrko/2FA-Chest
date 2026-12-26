@@ -2,7 +2,12 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Account } from "../../src/core/account";
-import { type BackupContent, backupContent, compareBackup } from "../../src/core/backup";
+import {
+  type BackupContent,
+  backupContent,
+  checkBackupContent,
+  compareBackup,
+} from "../../src/core/backup";
 import { randomBytes, utf8 } from "../../src/core/bytes";
 import {
   BackupNotOpenedError,
@@ -158,4 +163,14 @@ describe("what a backup holds", () => {
     const { matching, total } = compareBackup(file, more, next);
     expect([matching.length, total]).toEqual([2, 3]);
   });
+});
+
+test("labels are part of a backup, and a file without them still opens", () => {
+  const labelled = account("1", "a", { environment: "staging", role: "buyer" });
+  const saved = backupContent({ spaces, accounts: [labelled] }, {}, null);
+  expect(checkBackupContent(JSON.parse(JSON.stringify(saved)))).toEqual(saved);
+  expect(compareBackup(saved, { spaces, accounts: [account("1")] }, {}).matching).toEqual([]);
+  expect(checkBackupContent(content).accounts[0]).not.toHaveProperty("role");
+  const invalid = { ...saved, accounts: [{ ...labelled, role: 5 }] };
+  expect(() => checkBackupContent(invalid)).toThrow();
 });
