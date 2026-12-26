@@ -5,7 +5,7 @@
   "linter": { "rules": { "suspicious": { "noConsole": "error" } } },
   "overrides": [
     {
-      "includes": ["trials/**", "scripts/**"],
+      "includes": ["trials/**", "scripts/**", "test-login/**"],
       "linter": { "rules": { "suspicious": { "noConsole": "off" } } }
     }
   ]
