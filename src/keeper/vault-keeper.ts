@@ -6,16 +6,18 @@ import {
   InvalidInputError,
   type VaultData,
 } from "../core/account";
-import { backupContent, codeSettings, compareBackup } from "../core/backup";
+import { type BackupContent, backupContent, codeSettings, compareBackup } from "../core/backup";
 import { encodeBase32 } from "../core/base32";
 import { type Bytes, fromBase64 } from "../core/bytes";
 import { hotp, nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
+import { lostAccounts, matchAccounts, restore } from "../core/restore";
 import { makeSetupLink } from "../core/setup-link";
 import { changeSpaces, SPACE_COLORS, type SpaceChange } from "../core/spaces";
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
 import type {
+  AccountSummary,
   AccountView,
   ChangeLocksRequest,
   Handlers,
@@ -29,6 +31,7 @@ import { MIN_PASSWORD_LENGTH } from "../shared/password-rules";
 import { makeBackupFile, openBackupFile } from "../vault/backup-file";
 import {
   type Argon2id,
+  backupKeyFrom,
   backupKeyOf,
   changeLocks,
   createVaultKey,
@@ -51,7 +54,7 @@ interface VaultVersion {
   format: 1;
   savedAt: string;
   change: {
-    action: "create" | "add-account" | "edit-account" | "delete-account" | SpaceAction;
+    action: "create" | "add-account" | "edit-account" | "delete-account" | "restore" | SpaceAction;
     subject: string;
   };
   data: VaultData;
@@ -96,6 +99,8 @@ interface Unlocked extends Contents {
   pending: Pending;
   /** Counter-based accounts whose last code the user has asked for since unlocking. */
   asked: Set<string>;
+  /** The backup that the user is looking at, before restoring from it. */
+  opened?: { token: string; content: BackupContent };
 }
 
 export interface KeeperOptions {
@@ -403,6 +408,67 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     return { matching: matching.length, total };
   };
 
+  openBackup: Handlers<KeeperCommands>["openBackup"] = async (request) => {
+    this.#use();
+    const locks = this.#locks;
+    const opener =
+      "passphrase" in request
+        ? { passphrase: request.passphrase }
+        : { backupKey: await backupKeyFrom(await recoveryKeyFrom(request.recoveryKey)) };
+    const { argon2id } = this.#options;
+    const { content, createdAt } = await openBackupFile(request.file, opener, argon2id);
+    if (content.accounts.length === 0) throw new InvalidInputError("The file has no accounts");
+    const unlocked = this.#required();
+    if (locks !== this.#locks) throw new CommandError("locked");
+    const { data } = unlocked.vault;
+    const token = crypto.randomUUID();
+    unlocked.opened = { token, content };
+    const matches = matchAccounts(data, content);
+    const { next } = unlocked.counters;
+    const replaced = restore(data, next, content, { mode: "replace" }, () => crypto.randomUUID());
+    return {
+      token,
+      createdAt,
+      space: content.space === null ? null : (content.spaces[0]?.name ?? ""),
+      added: matches.filter(({ kind }) => kind === "new").map(({ saved }) => summaryOf(saved)),
+      changed: matches.flatMap((match) => {
+        if (match.kind !== "changed") return [];
+        const { saved, mine } = match;
+        const hasOtherSecret = saved.secret !== mine.secret;
+        return [{ id: saved.id, mine: summaryOf(mine), saved: summaryOf(saved), hasOtherSecret }];
+      }),
+      same: matches.filter(({ kind }) => kind === "same").length,
+      lost: lostAccounts(data, replaced.data).map(summaryOf),
+    };
+  };
+
+  restore: Handlers<KeeperCommands>["restore"] = async ({ token, ...choice }) => {
+    const unlocked = this.#use();
+    const { opened, vault, counters } = unlocked;
+    if (opened?.token !== token) throw new CommandError("not-found");
+    const { content } = opened;
+    const before = vault.data;
+    const newId = () => crypto.randomUUID();
+    const { data, next, asInFile } = restore(before, counters.next, content, choice, newId);
+    const matches = matchAccounts(before, content);
+    const isTaken = (id: string) => choice.mode === "replace" || choice.takeFromFile.includes(id);
+    const result = {
+      added: matches.filter(({ kind }) => kind === "new").length,
+      changed: matches.filter(({ kind, saved }) => kind === "changed" && isTaken(saved.id)).length,
+    };
+    // The file was just opened and read in full, so what is in it counts as backed up.
+    const backup = {
+      checkedAt: new Date(this.#options.clock()).toISOString(),
+      accounts: { ...counters.backup?.accounts, ...asInFile },
+    };
+    const isChanged = JSON.stringify(data) !== JSON.stringify(before);
+    unlocked.pending = {
+      counters: { ...counters, next, backup },
+      ...(isChanged ? { vault: this.#version("restore", "", data) } : {}),
+    };
+    return { result, records: isChanged ? ["vault", "counters"] : ["counters"] };
+  };
+
   seal: Handlers<KeeperCommands>["seal"] = async ({ name, version }) => {
     const { key, pending } = this.#required();
     const content = pending[name];
@@ -439,6 +505,8 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       unlocked.asked.add(codeFor);
     }
     unlocked.pending = {};
+    // What the page says about an opened backup may no longer be true.
+    delete unlocked.opened;
     return null;
   };
 
@@ -598,6 +666,11 @@ async function recoveryKeyFrom(text: string): Promise<Bytes> {
   if (!key) throw new InvalidInputError("Invalid recovery key");
   return key;
 }
+
+const summaryOf = ({ issuer, name, hash, digits, periodSeconds }: Account): AccountSummary => ({
+  ...{ issuer, name, hash, digits },
+  ...(periodSeconds === undefined ? {} : { periodSeconds }),
+});
 
 function checkSpace({ spaces }: VaultData, { spaceId }: { spaceId: string }): void {
   if (!spaces.some(({ id }) => id === spaceId)) throw new InvalidInputError("Unknown space");

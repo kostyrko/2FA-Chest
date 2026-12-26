@@ -107,8 +107,8 @@ async function showSettings(done?: { section: Section; message: string }): Promi
 
 function backupSection({ missing, checkedAt }: VaultView["backup"]): Node[] {
   const own = text.backup.settings;
-  const open = (query: string) => () => {
-    location.href = chrome.runtime.getURL(`backup/backup.html${query}`);
+  const open = (page: string) => () => {
+    location.href = chrome.runtime.getURL(`backup/${page}`);
   };
   const when = checkedAt
     ? new Date(checkedAt).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })
@@ -116,7 +116,13 @@ function backupSection({ missing, checkedAt }: VaultView["backup"]): Node[] {
   return [
     h("p", {}, checkedAt ? own.checked(when) : own.never),
     ...(checkedAt && missing > 0 ? [h("p", {}, text.backup.missing(missing))] : []),
-    h("div", { className: "row" }, button(own.make, open("")), button(own.check, open("?check"))),
+    h(
+      "div",
+      { className: "row" },
+      button(own.make, open("backup.html")),
+      button(own.check, open("backup.html?check")),
+      button(own.restore, open("restore.html")),
+    ),
   ];
 }
 

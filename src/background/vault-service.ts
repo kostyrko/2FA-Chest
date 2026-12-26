@@ -304,6 +304,20 @@ export class VaultService implements Handlers<PageCommands> {
       return check;
     });
 
+  openBackup: Handlers<PageCommands>["openBackup"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      return this.#options.askKeeper("openBackup", request);
+    });
+
+  restore: Handlers<PageCommands>["restore"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { result, records } = await this.#options.askKeeper("restore", request);
+      await this.#save(records);
+      return result;
+    });
+
   hideBackupReminder: Handlers<PageCommands>["hideBackupReminder"] = ({ missing }) =>
     this.#inTurn(async () => {
       await this.#openedVault();
