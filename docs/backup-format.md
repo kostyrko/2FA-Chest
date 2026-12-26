@@ -25,7 +25,21 @@ A backup is one JSON object in UTF-8, on one line. The usual name is `2fa-chest-
 
 Anyone can read when the file was made, how it is locked, and roughly how much it holds. Everything else is encrypted.
 
-## Opening a file
+## Opening a file without 2FA Chest
+
+If the extension is ever gone, this script still opens a backup. It needs Node 22 or later and a copy of this repository, and it asks for the passphrase or the recovery key. Nothing is saved or sent.
+
+```sh
+npm ci --omit=dev
+node scripts/open-backup.mjs my-backup.json            # names and codes of this moment
+node scripts/open-backup.mjs my-backup.json --links    # setup links, which other apps can take
+```
+
+The code of a counter-based account is the next one. The script does not change the counter in the file.
+
+The rest of this page is enough to write such a script in another language.
+
+## How a file is opened
 
 All encryption is AES-256-GCM with a 12-byte nonce and a 16-byte tag at the end of the data. "JSON" below means the shortest form, as `JSON.stringify` writes it, in UTF-8.
 
