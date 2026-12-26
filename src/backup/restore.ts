@@ -3,6 +3,7 @@ import type { RestoreChoice } from "../core/restore";
 import { CommandError } from "../shared/errors";
 import type { AccountSummary, RestorePreview } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
+import { siteLabel } from "../ui/address";
 import { confirmDanger } from "../ui/confirm";
 import { button, h } from "../ui/dom";
 import { showStep } from "../ui/steps";
@@ -129,7 +130,14 @@ function versions({ id, mine, saved, hasOtherSecret }: RestorePreview["changed"]
       {},
       h("strong", {}, label),
       h("br"),
-      [nameOf(account), ...LABELS.map((label) => account[label])].filter(Boolean).join(", "),
+      [
+        nameOf(account),
+        ...LABELS.map((label) => account[label]),
+        // Without them, two versions could look the same although they are not.
+        ...account.sites.map(({ origin }) => siteLabel(origin)),
+      ]
+        .filter(Boolean)
+        .join(", "),
       h("br"),
       h("span", { className: "quiet" }, [settings, note].filter(Boolean).join(", ")),
     );

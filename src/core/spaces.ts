@@ -1,4 +1,5 @@
-import { InvalidInputError, type Space, type VaultData } from "./account";
+import type { Space, VaultData } from "./account";
+import { InvalidInputError } from "./invalid-input";
 
 /** One change to the spaces, or to which space accounts are in. */
 export type SpaceChange =

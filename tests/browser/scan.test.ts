@@ -67,6 +67,8 @@ test("scan the QR code on the open page", async ({ context, extensionId }) => {
   expect(await popup.text()).not.toContain("Suggested");
   await popup.click("Save");
   await expect.poll(popup.text).toMatch(/Bank\s+me\s+\d{3} \d{3}/);
+  // The page showed the secret, so its address was allowed too.
+  expect(await popup.text()).toContain(`On ${site}`);
 });
 
 test("the name of the open site is suggested when there is no other", async ({

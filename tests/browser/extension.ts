@@ -74,7 +74,7 @@ export async function attachToPopup(context: BrowserContext, extensionId: string
     /** All text on screen, with the values of the fields. */
     text: () =>
       run(
-        `[document.body.innerText, ...[...document.querySelectorAll("input")].map((i) => i.value)].join("\\n")`,
+        `[document.body.innerText, ...[...document.querySelectorAll("input:not([type=checkbox])")].map((i) => i.value)].join("\\n")`,
       ),
     /** Clicks the button with this text or label, once it is there. */
     click: async (label: string) => {

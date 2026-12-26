@@ -3,6 +3,7 @@ import type { ExportPart } from "../core/google-export";
 import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
 import type { Explanation, TypedCode } from "../core/rejected-code";
 import type { RestoreChoice } from "../core/restore";
+import type { AllowedSite } from "../core/sites";
 import type { SpaceChange } from "../core/spaces";
 import type { Encrypted, PasskeyPlace, VaultHeader } from "../vault/encryption";
 
@@ -13,6 +14,7 @@ export interface AccountView extends Labels {
   issuer: string;
   name: string;
   pinned: boolean;
+  sites: AllowedSite[];
   type: OtpType;
   /** Empty for a counter-based account until the user asks for a code. */
   code: string;
@@ -177,6 +179,7 @@ export interface AccountSummary extends Labels {
   hash: OtpHash;
   digits: OtpDigits;
   periodSeconds?: number;
+  sites: AllowedSite[];
 }
 
 export interface RestorePreview {

@@ -1,10 +1,7 @@
 import { fromBase64 } from "./bytes";
+import { InvalidInputError } from "./invalid-input";
 import type { OtpDigits, OtpHash, OtpType } from "./otp";
-
-export interface AllowedSite {
-  origin: string;
-  includeSubdomains: boolean;
-}
+import { type AllowedSite, checkSites } from "./sites";
 
 /** An account as it is kept inside the encrypted vault. */
 export interface Account {
@@ -35,6 +32,7 @@ export type NewAccount = Pick<
 > & {
   /** Only for counter-based codes: the counter of the first code. */
   counter?: number;
+  sites?: AllowedSite[];
 };
 
 export const accountLabel = ({ issuer, name }: { issuer: string; name: string }) =>
@@ -59,7 +57,10 @@ export function checkLabels(value: Labels): Labels {
 
 /** What can be changed later. The secret is not here: a new secret is a new account. */
 export type AccountChanges = Partial<
-  Pick<Account, "spaceId" | "issuer" | "name" | "hash" | "digits" | "periodSeconds" | "pinned">
+  Pick<
+    Account,
+    "spaceId" | "issuer" | "name" | "hash" | "digits" | "periodSeconds" | "pinned" | "sites"
+  >
 > &
   /** An empty text removes the label. */
   Labels;
@@ -67,7 +68,7 @@ export type AccountChanges = Partial<
 /** Takes over only the known fields that were given, and checks the account as a whole. */
 export function changeAccount(account: Account, value: unknown): Account {
   if (typeof value !== "object" || value === null) throw new InvalidInputError("Invalid changes");
-  const { pinned = account.pinned, ...others } = value as AccountChanges;
+  const { pinned = account.pinned, sites = account.sites, ...others } = value as AccountChanges;
   if (typeof pinned !== "boolean") throw new InvalidInputError("Invalid pin");
   const { type, secret } = account;
   const { environment: _, role: __, ...unlabelled } = account;
@@ -85,7 +86,7 @@ export function changeAccount(account: Account, value: unknown): Account {
     ...(others.role === undefined ? {} : { role: others.role }),
   });
   // The labels come last, so that an unchanged account is written just as before.
-  return { ...unlabelled, ...checked, pinned, ...labels };
+  return { ...unlabelled, ...checked, sites: checkSites(sites), pinned, ...labels };
 }
 
 export interface Space {
@@ -97,11 +98,6 @@ export interface Space {
 export interface VaultData {
   spaces: Space[];
   accounts: Account[];
-}
-
-/** The value cannot be used as it is. It is never replaced by a guess. */
-export class InvalidInputError extends Error {
-  override name = "InvalidInputError";
 }
 
 const MAX_TEXT = 200;

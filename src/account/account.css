@@ -29,3 +29,43 @@
     monospace;
   overflow-wrap: anywhere;
 }
+
+fieldset {
+  margin: 0;
+  border: 0;
+}
+
+legend {
+  float: left;
+  padding: 0;
+  width: 100%;
+  font-weight: 700;
+}
+
+fieldset > .quiet {
+  margin-bottom: 14px;
+}
+
+.sites {
+  margin: 0 0 14px;
+  padding: 0;
+  list-style: none;
+}
+
+.sites li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+fieldset .field button {
+  flex: none;
+  background: var(--background);
+}
+
+fieldset .field .row {
+  flex-wrap: nowrap;
+}

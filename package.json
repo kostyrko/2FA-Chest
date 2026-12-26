@@ -24,7 +24,8 @@
     "@zxcvbn-ts/core": "4.3.0",
     "@zxcvbn-ts/language-common": "4.2.0",
     "@zxcvbn-ts/language-en": "4.1.2",
-    "qr": "0.7.2"
+    "qr": "0.7.2",
+    "tldts": "7.6.10"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.12",

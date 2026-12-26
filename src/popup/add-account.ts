@@ -1,13 +1,14 @@
-import { accountLabel, type NewAccount, type Space } from "../core/account";
+import { accountLabel, type NewAccount } from "../core/account";
 import { decodeBase32 } from "../core/base32";
 import { fromBase64, toBase64 } from "../core/bytes";
 import { isExport, readExport } from "../core/google-export";
 import { nextCodeAt, totp } from "../core/otp";
 import { LinkError, readPasted } from "../core/setup-link";
-import { siteName } from "../core/site-name";
 import { codesInFile, codesOnPage } from "../qr/pictures";
 import { CommandError } from "../shared/errors";
+import type { VaultView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
+import { siteLabel } from "../ui/address";
 import { groupDigits } from "../ui/code";
 import { codeSettings } from "../ui/code-settings";
 import { largeCode } from "../ui/copy-code";
@@ -16,17 +17,23 @@ import { icon } from "../ui/icons";
 import { spaceSelect } from "../ui/space";
 import { text } from "../ui/text.en";
 import { timeRing } from "../ui/time-ring";
+import { lookAlikeFor, type OpenPage } from "./open-page";
 
 const words = text.add;
 type Draft = Omit<NewAccount, "spaceId">;
 
 /** Paste a link or type the details, look at the result, and only then save it. */
-export function addAccount(spaces: Space[], spaceId: string, onDone: () => void): HTMLElement {
+export function addAccount(
+  { spaces, accounts: existing }: VaultView,
+  { spaceId, page: open, onDone }: { spaceId: string; page: OpenPage | null; onDone: () => void },
+): HTMLElement {
   const page = h("div", { className: "screen" });
-  let suggestion = "";
-  void openSite().then((name) => {
-    suggestion = name;
-  });
+  const suggestion = open?.name ?? "";
+  // A page that imitates another one must not be allowed in passing.
+  const isDoubtful = open && lookAlikeFor(open.origin, existing)?.kind === "imitates";
+  const site = open && !isDoubtful ? open.origin : null;
+  /** The secret came from the open page itself, so the page belongs to the account. */
+  let isFromPage = false;
   let pastePicture: ((file: Blob) => void) | undefined;
   const onPaste = (event: ClipboardEvent) => {
     if (!page.isConnected) return document.removeEventListener("paste", onPaste);
@@ -60,6 +67,7 @@ export function addAccount(spaces: Space[], spaceId: string, onDone: () => void)
   };
 
   const start = () => {
+    isFromPage = false;
     const input = h("input", { type: "text", autocomplete: "off" });
     const link = field(words.pasteField, input);
     const notScanned = h("p", { className: "error" });
@@ -121,11 +129,18 @@ export function addAccount(spaces: Space[], spaceId: string, onDone: () => void)
     const problems = words.problems;
     const scan = button(
       words.scan,
-      () =>
-        look(codesOnPage, problems["no-code"], problems["no-page"], (problem) => {
+      () => {
+        const read = async () => {
+          const codes = await codesOnPage();
+          isFromPage = true;
+          return codes;
+        };
+        return look(read, problems["no-code"], problems["no-page"], (problem) => {
+          isFromPage = false;
           notScanned.textContent = problem;
           scan.focus();
-        }),
+        });
+      },
       "primary",
     );
     const none = problems["no-code-pasted"];
@@ -191,6 +206,7 @@ export function addAccount(spaces: Space[], spaceId: string, onDone: () => void)
     const issuer = issuerField(draft.issuer, suggested);
     const { periodSeconds } = draft;
     const space = spaceSelect(spaces, spaceId);
+    const allow = h("input", { type: "checkbox", checked: isFromPage });
     const problem = h("p", { className: "error" });
     problem.setAttribute("role", "alert");
     const save = h("button", { type: "submit", className: "primary" }, words.save);
@@ -202,6 +218,16 @@ export function addAccount(spaces: Space[], spaceId: string, onDone: () => void)
       issuer.box,
       field(words.name, nameInput).box,
       ...(spaces.length > 1 ? [h("label", { className: "field" }, words.space, space)] : []),
+      ...(site === null
+        ? []
+        : [
+            h(
+              "label",
+              { className: "check" },
+              allow,
+              h("span", {}, text.sites.allowNew(siteLabel(site))),
+            ),
+          ]),
       h("p", {}, periodSeconds === undefined ? words.checkCounted : words.check),
       problem,
       save,
@@ -213,7 +239,9 @@ export function addAccount(spaces: Space[], spaceId: string, onDone: () => void)
       if (accountLabel(named) === "") return;
       save.disabled = true;
       try {
-        const account = { ...named, spaceId: space.value };
+        const isAllowed = site !== null && allow.checked;
+        const sites = isAllowed ? [{ origin: site, includeSubdomains: false }] : [];
+        const account = { ...named, spaceId: space.value, sites };
         const reply = await askBackground("addAccount", { account, evenIfDuplicate });
         if ("added" in reply) return onDone();
         const { duplicateOf } = reply;
@@ -263,12 +291,6 @@ function issuerField(value: string, suggestion: string) {
     issuer.box.append(hint);
   }
   return { ...issuer, input };
-}
-
-/** Chrome tells the address only for the page on which the user opened the extension. */
-async function openSite(): Promise<string> {
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  return siteName(tab?.url, tab?.title);
 }
 
 function problemIn(error: unknown): string {

@@ -482,3 +482,15 @@ summary {
     transition: none;
   }
 }
+
+/* A whole address may be long, and none of it may be left out. */
+.address {
+  overflow-wrap: anywhere;
+}
+
+mark {
+  border-bottom: 3px solid var(--danger);
+  background: none;
+  color: var(--danger);
+  font-weight: 700;
+}

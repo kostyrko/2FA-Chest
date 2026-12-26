@@ -1,12 +1,6 @@
-import {
-  type Account,
-  type AllowedSite,
-  checkLabels,
-  checkNewAccount,
-  InvalidInputError,
-  type Space,
-  type VaultData,
-} from "./account";
+import { type Account, checkLabels, checkNewAccount, type Space, type VaultData } from "./account";
+import { InvalidInputError } from "./invalid-input";
+import { checkSites } from "./sites";
 import { comparableName, LONGEST_SPACE_NAME, MOST_SPACES, SPACE_COLORS } from "./spaces";
 
 /** What is encrypted inside a backup file. */
@@ -102,7 +96,7 @@ export function checkBackupContent(value: unknown): BackupContent {
     if (typeof pinned !== "boolean" || !Number.isSafeInteger(order) || !isDate(createdAt)) {
       throw new InvalidInputError("Invalid account");
     }
-    const sites = listOf(saved.sites).map(checkSite);
+    const sites = checkSites(saved.sites);
     return { ...account, id, sites, pinned, order, createdAt, ...checkLabels(saved) };
   });
   idsOf(accounts);
@@ -143,13 +137,4 @@ function checkSpace(value: unknown): Space {
   }
   if (!SPACE_COLORS.includes(color)) throw new InvalidInputError("Unknown colour");
   return { id: checkId(id), name, color };
-}
-
-function checkSite(value: unknown): AllowedSite {
-  const { origin, includeSubdomains } = value as AllowedSite;
-  const isOrigin = typeof origin === "string" && URL.parse(origin)?.origin === origin;
-  if (!isOrigin || typeof includeSubdomains !== "boolean") {
-    throw new InvalidInputError("Invalid site");
-  }
-  return { origin, includeSubdomains };
 }
