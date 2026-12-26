@@ -1,4 +1,4 @@
-import { accountLabel } from "../core/account";
+import { accountLabel, LABELS } from "../core/account";
 import type { RestoreChoice } from "../core/restore";
 import { CommandError } from "../shared/errors";
 import type { AccountSummary, RestorePreview } from "../shared/messages";
@@ -129,7 +129,7 @@ function versions({ id, mine, saved, hasOtherSecret }: RestorePreview["changed"]
       {},
       h("strong", {}, label),
       h("br"),
-      nameOf(account),
+      [nameOf(account), ...LABELS.map((label) => account[label])].filter(Boolean).join(", "),
       h("br"),
       h("span", { className: "quiet" }, [settings, note].filter(Boolean).join(", ")),
     );

@@ -498,6 +498,22 @@ export const text = {
       more: "Import more",
     },
   },
+  workbench: {
+    title: "Workbench",
+    text: "Tools for testing 2FA logins. You can give each account an environment, such as staging, and a role, such as buyer, and filter the list by them. More tools will follow.",
+    on: "Use Workbench",
+    turnedOn: "Workbench is on. Open an account with the pencil to give it labels.",
+    turnedOff: "Workbench is off. Your labels are kept, and return when you turn it on again.",
+    labels: "Labels",
+    environment: "Environment",
+    role: "Role",
+    suggested: {
+      environment: ["Production", "Staging", "Test", "Development"],
+      role: ["Admin", "User", "Buyer", "Guest"],
+    },
+    all: { environment: "Any environment", role: "Any role" },
+    nothing: "No account here has these labels.",
+  },
   undo: {
     title: "Earlier versions",
     about:

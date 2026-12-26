@@ -1,6 +1,7 @@
 import {
   type Account,
   type AllowedSite,
+  checkLabels,
   checkNewAccount,
   InvalidInputError,
   type Space,
@@ -42,9 +43,10 @@ export const codeSettings = ({ type, hash, digits, periodSeconds }: Account) =>
   [type, hash, digits, periodSeconds ?? ""].join("/");
 
 /** Where an account stands in the lists is left out, because losing that loses no code. */
-const essence = ({ issuer, name, secret, sites, ...account }: Account) =>
+const essence = ({ issuer, name, secret, sites, environment, role, ...account }: Account) =>
   JSON.stringify([
     ...[issuer, name, secret, codeSettings(account as Account)],
+    ...[environment ?? "", role ?? ""],
     sites.map(({ origin, includeSubdomains }) => [origin, includeSubdomains]),
   ]);
 
@@ -101,7 +103,7 @@ export function checkBackupContent(value: unknown): BackupContent {
       throw new InvalidInputError("Invalid account");
     }
     const sites = listOf(saved.sites).map(checkSite);
-    return { ...account, id, sites, pinned, order, createdAt };
+    return { ...account, id, sites, pinned, order, createdAt, ...checkLabels(saved) };
   });
   idsOf(accounts);
   const space = content.space ?? null;
