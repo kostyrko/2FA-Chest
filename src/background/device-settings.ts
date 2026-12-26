@@ -16,6 +16,7 @@ interface Stored {
   attempts?: Partial<Attempts>;
   lastSpace?: unknown;
   passwordUsedAt?: unknown;
+  reminderHiddenFor?: unknown;
 }
 
 /**
@@ -68,6 +69,15 @@ export class DeviceSettings {
 
   async setLastSpace(lastSpace: string | null): Promise<void> {
     await this.#area.set({ [KEY]: { ...(await this.#read()), lastSpace } });
+  }
+
+  async reminderHiddenFor(): Promise<number> {
+    const { reminderHiddenFor } = await this.#read();
+    return Number.isSafeInteger(reminderHiddenFor) ? Number(reminderHiddenFor) : 0;
+  }
+
+  async setReminderHiddenFor(reminderHiddenFor: number): Promise<void> {
+    await this.#area.set({ [KEY]: { ...(await this.#read()), reminderHiddenFor } });
   }
 
   async #read(): Promise<Stored> {

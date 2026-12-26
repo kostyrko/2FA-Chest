@@ -1,0 +1,14 @@
+/* A file is saved, but nobody knows yet whether it is good. */
+.unchecked {
+  color: var(--attention);
+  font-weight: 600;
+}
+
+input[type="file"] {
+  height: auto;
+  padding: 10px 14px;
+}
+
+main select {
+  max-width: 320px;
+}

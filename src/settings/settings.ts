@@ -5,7 +5,7 @@ import { showMakePasskey, showNoPassword } from "../locks/no-password";
 import { showRecoveryKey } from "../locks/show-recovery-key";
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
 import { CommandError } from "../shared/errors";
-import type { ChangeLocksRequest, Proof, StateView } from "../shared/messages";
+import type { ChangeLocksRequest, Proof, StateView, VaultView } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { button, h } from "../ui/dom";
 import { type PasskeySystem, passkeyName, passkeySystem } from "../ui/passkey";
@@ -28,10 +28,11 @@ async function showSettings(done?: { section: Section; message: string }): Promi
   const state = await askBackground("state", {});
   const { vault, autoLockMinutes, hasPassword, passkey } = state;
   const isOpen = !hasPassword && !passkey;
+  const backup = vault === "unlocked" ? (await askBackground("view", {})).backup : null;
   const system = await passkeySystem();
   const name = await passkeyName();
   // The page asks for the password then, and must not be replaced.
-  if (vault !== "unlocked") return;
+  if (!backup) return;
   const interrupted = underWay;
   underWay = false;
   const saved = (section: Section) => {
@@ -65,6 +66,7 @@ async function showSettings(done?: { section: Section; message: string }): Promi
           }),
         ),
       ),
+      section(text.backup.settings.title, ...backupSection(backup)),
       section(
         words.password.title,
         h(
@@ -101,6 +103,21 @@ async function showSettings(done?: { section: Section; message: string }): Promi
       ...(isOpen ? [] : [section(words.key.title, ...keySection(state, saved("key")))]),
     ),
   );
+}
+
+function backupSection({ missing, checkedAt }: VaultView["backup"]): Node[] {
+  const own = text.backup.settings;
+  const open = (query: string) => () => {
+    location.href = chrome.runtime.getURL(`backup/backup.html${query}`);
+  };
+  const when = checkedAt
+    ? new Date(checkedAt).toLocaleString("en-GB", { dateStyle: "long", timeStyle: "short" })
+    : "";
+  return [
+    h("p", {}, checkedAt ? own.checked(when) : own.never),
+    ...(checkedAt && missing > 0 ? [h("p", {}, text.backup.missing(missing))] : []),
+    h("div", { className: "row" }, button(own.make, open("")), button(own.check, open("?check"))),
+  ];
 }
 
 function keySection({ hasPassword, hasRecoveryKey }: StateView, status: HTMLElement): Node[] {

@@ -28,7 +28,7 @@ export async function accountList(
 ): Promise<HTMLElement> {
   let view: VaultView = await askBackground("view", {});
   const { spaces } = view;
-  const { lastSpace, hasPassword, passkey } = await askBackground("state", {});
+  const { lastSpace, hasPassword, passkey, reminderHiddenFor } = await askBackground("state", {});
   // Null shows all spaces, as it does when the last one was deleted.
   let chosen = spaces.find(({ id }) => id === lastSpace)?.id ?? null;
   const search = h("input", { type: "search", placeholder: words.search, spellcheck: false });
@@ -121,6 +121,7 @@ export async function accountList(
       : []),
     problem,
     list,
+    ...(view.backup.missing > reminderHiddenFor ? [backupReminder(view.backup.missing)] : []),
     h("footer", {}, add),
   );
 
@@ -151,6 +152,29 @@ export async function accountList(
   // Without a search field, the focus goes to the first thing there is to do.
   queueMicrotask(() => (page.querySelector("input") ?? add).focus());
   return page;
+}
+
+function backupReminder(missing: number): HTMLElement {
+  const own = text.backup.reminder;
+  const hide = button("", () => {
+    reminder.remove();
+    // It comes back the next time then, which does no harm.
+    askBackground("hideBackupReminder", { missing }).catch(() => {});
+  });
+  hide.append(icon("close"));
+  hide.title = own.hide;
+  hide.setAttribute("aria-label", own.hide);
+  const make = button(
+    own.make,
+    async () => {
+      await chrome.tabs.create({ url: chrome.runtime.getURL("backup/backup.html") });
+      window.close();
+    },
+    "link",
+  );
+  const about = h("p", {}, text.backup.missing(missing), " ", make);
+  const reminder = h("div", { className: "reminder" }, about, hide);
+  return reminder;
 }
 
 function matches(account: AccountView, view: VaultView, query: string): boolean {

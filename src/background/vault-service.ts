@@ -14,6 +14,7 @@ import type {
 import {
   DamagedDataError,
   type Encrypted,
+  hasBackupKey,
   hasPassword,
   hasRecoveryKey,
   isOpen,
@@ -66,8 +67,10 @@ export class VaultService implements Handlers<PageCommands> {
     const autoLockMinutes = await this.#options.device.autoLockMinutes();
     const lastSpace = await this.#options.device.lastSpace();
     const isPasswordDue = await this.#options.device.isPasswordDue();
-    const always = { autoLockMinutes, lastSpace };
-    const locks = { hasPassword: false, hasRecoveryKey: false, passkey: null };
+    const reminderHiddenFor = await this.#options.device.reminderHiddenFor();
+    const always = { autoLockMinutes, lastSpace, reminderHiddenFor };
+    const keys = { hasRecoveryKey: false, canKeyOpenBackups: false };
+    const locks = { hasPassword: false, passkey: null, ...keys };
     const closed = { waitUntil: null, isPasswordDue: false, ...locks, ...always };
     let stored: Stored | undefined;
     try {
@@ -93,6 +96,7 @@ export class VaultService implements Handlers<PageCommands> {
       hasPassword: hasPassword(header),
       isPasswordDue: hasPassword(header) && isPasswordDue,
       hasRecoveryKey: hasRecoveryKey(header),
+      canKeyOpenBackups: hasBackupKey(header),
       passkey: passkeyPlace(header),
       ...always,
     };
@@ -275,6 +279,36 @@ export class VaultService implements Handlers<PageCommands> {
       await this.#openedVault();
       if (id !== null && typeof id !== "string") throw new CommandError("invalid");
       await this.#options.device.setLastSpace(id);
+      return null;
+    });
+
+  makeBackup: Handlers<PageCommands>["makeBackup"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { header } = await this.#openedVault();
+      return this.#tryProof(request, () =>
+        this.#options.askKeeper("makeBackup", { ...request, header }),
+      );
+    });
+
+  /** The passphrase is the file's own, so wrong ones don't count against the vault. */
+  checkBackup: Handlers<PageCommands>["checkBackup"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { askKeeper, device } = this.#options;
+      const check = await askKeeper("checkBackup", request);
+      if (check.matching === check.total) {
+        await this.#save(["counters"]);
+        await device.setReminderHiddenFor(0);
+      }
+      return check;
+    });
+
+  hideBackupReminder: Handlers<PageCommands>["hideBackupReminder"] = ({ missing }) =>
+    this.#inTurn(async () => {
+      await this.#openedVault();
+      if (!Number.isSafeInteger(missing)) throw new CommandError("invalid");
+      await this.#options.device.setReminderHiddenFor(missing);
       return null;
     });
 

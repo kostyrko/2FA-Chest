@@ -26,6 +26,8 @@ export interface AccountView {
 export interface VaultView {
   spaces: Space[];
   accounts: AccountView[];
+  /** How many accounts are not in a checked backup, and when one was last checked. */
+  backup: { missing: number; checkedAt: string | null };
 }
 
 export interface SecretView {
@@ -66,6 +68,9 @@ export type ErrorCode =
   | "no-vault"
   | "not-found"
   | "invalid"
+  | "not-a-backup"
+  | "newer-backup"
+  | "backup-not-opened"
   | "failed";
 
 export type Reply<T> = { ok: true; value: T } | { ok: false; error: ErrorCode };
@@ -77,6 +82,8 @@ export interface StateView {
   /** Without one and without a passkey, the vault is always open. */
   hasPassword: boolean;
   hasRecoveryKey: boolean;
+  /** False for a recovery key from before there were backups. */
+  canKeyOpenBackups: boolean;
   /** Null unless unlocking with a passkey is on. */
   passkey: PasskeyPlace | null;
   /** The password is wanted this time, so that the user does not forget it. */
@@ -84,6 +91,8 @@ export interface StateView {
   autoLockMinutes: number;
   /** The space shown last, or null for all of them. It may be gone by now. */
   lastSpace: string | null;
+  /** The reminder about backups stays away until more accounts than this are missing in one. */
+  reminderHiddenFor: number;
 }
 
 /** Everything needed to get back in without the old password, so it happens in one step. */
@@ -127,6 +136,21 @@ export interface ChangeLocksRequest extends Proof {
   noLocks?: true;
 }
 
+export interface BackupRequest {
+  /** Only this space, or null for all of them. */
+  space: string | null;
+  passphrase: string;
+  /** Lets the recovery key open the file as well. */
+  withRecoveryKey: boolean;
+}
+
+export interface BackupCheck {
+  /** All accounts that are in the vault or in the file. */
+  total: number;
+  /** Those that are the same in both. */
+  matching: number;
+}
+
 /** Commands from the extension's pages to the service worker, each with its answer. */
 export interface PageCommands {
   state: { request: object; reply: StateView };
@@ -157,6 +181,11 @@ export interface PageCommands {
   deleteAccount: { request: { id: string }; reply: null };
   changeSpaces: { request: { change: SpaceChange }; reply: null };
   setLastSpace: { request: { id: string | null }; reply: null };
+  /** Returns the encrypted file. */
+  makeBackup: { request: BackupRequest & Proof; reply: { file: string } };
+  /** Opens a saved file and compares it with the vault. Remembers it if everything matches. */
+  checkBackup: { request: { file: string; passphrase: string }; reply: BackupCheck };
+  hideBackupReminder: { request: { missing: number }; reply: null };
 }
 
 export interface StoredRecord {
@@ -221,6 +250,9 @@ export interface KeeperCommands {
   changeSpaces: { request: { change: SpaceChange }; reply: { changed: boolean } };
   previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
   newCode: { request: { id: string }; reply: null };
+  makeBackup: { request: BackupRequest & Proof & { header: unknown }; reply: { file: string } };
+  /** If everything matches, the counters record is to be saved, which also holds this. */
+  checkBackup: { request: { file: string; passphrase: string }; reply: BackupCheck };
   seal: { request: { name: SealedName; version: number }; reply: Encrypted };
   verify: { request: StoredRecord & { name: SealedName }; reply: null };
   load: { request: StoredRecords; reply: null };
