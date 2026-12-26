@@ -1237,3 +1237,95 @@ describe("backup", () => {
     expect((await service.state({})).reminderHiddenFor).toBe(0);
   });
 });
+
+describe("restore", () => {
+  const passphrase = "invented backup passphrase";
+
+  async function backedUp() {
+    const { service } = extension;
+    const recoveryKey = await newRecoveryKey();
+    await service.setup({ password: PASSWORD, recoveryKey });
+    const id = await extension.add();
+    const request = { space: null, passphrase, withRecoveryKey: true, password: PASSWORD };
+    const { file } = await service.makeBackup(request);
+    return { service, recoveryKey, id, file };
+  }
+
+  test("on a new computer, with the passphrase or the recovery key", async () => {
+    const { file, recoveryKey } = await backedUp();
+    for (const opener of [{ passphrase }, { recoveryKey }]) {
+      extension = new TestExtension();
+      const { service } = extension;
+      await service.setup({ password: "another invented password" });
+      const preview = await service.openBackup({ file, ...opener });
+      expect(preview).toMatchObject({ added: [{ name: "tester-one" }], same: 0, lost: [] });
+      expect((await service.view({})).accounts).toEqual([]);
+      const { token } = preview;
+      const reply = await service.restore({ token, mode: "merge", takeFromFile: [] });
+      expect(reply).toEqual({ added: 1, changed: 0 });
+      const view = await service.view({});
+      expect(view.accounts).toMatchObject([{ issuer: "Zebra Bank", code: "94287082" }]);
+      expect(view.backup.missing).toBe(0);
+      expect(JSON.stringify(extension.answers)).not.toContain(newAccount("").secret);
+      await service.lock({});
+      await service.unlock({ password: "another invented password" });
+      expect((await service.view({})).accounts).toHaveLength(1);
+    }
+  });
+
+  test("shows both versions of a changed account, and takes the chosen one", async () => {
+    const { service, id, file } = await backedUp();
+    await service.editAccount({ id, changes: { name: "renamed" } });
+    const { token, ...preview } = await service.openBackup({ file, passphrase });
+    expect(preview).toMatchObject({
+      ...{ added: [], same: 0, space: null },
+      changed: [
+        { id, mine: { name: "renamed" }, saved: { name: "tester-one" }, hasOtherSecret: false },
+      ],
+    });
+    const reply = await service.restore({ token, mode: "merge", takeFromFile: [id] });
+    expect(reply).toEqual({ added: 0, changed: 1 });
+    expect((await service.view({})).accounts).toMatchObject([{ id, name: "tester-one" }]);
+  });
+
+  test("names what replacing would delete, and keeps it as an undo copy", async () => {
+    const { service, file } = await backedUp();
+    const { spaces } = await service.view({});
+    const extra = { ...newAccount(spaces[0]?.id ?? ""), secret: "MTIz", name: "extra" };
+    await service.addAccount({ account: extra });
+    const undo = async () => (await new SafeStorage(extension.area).undoVersions()).length;
+    const copies = await undo();
+    const { token, lost } = await service.openBackup({ file, passphrase });
+    expect(lost).toMatchObject([{ name: "extra" }]);
+    await service.restore({ token, mode: "replace" });
+    expect((await service.view({})).accounts).toMatchObject([{ name: "tester-one" }]);
+    expect(await undo()).toBe(copies + 1);
+  });
+
+  test("a wrong key or a damaged file changes nothing", async () => {
+    const { service, file } = await backedUp();
+    const before = structuredClone(extension.area.data);
+    const recoveryKey = await newRecoveryKey();
+    for (const request of [
+      { file, recoveryKey },
+      { file, passphrase: "wrong passphrase" },
+      { file: file.replace(/.(?="}}$)/, "?"), passphrase },
+    ]) {
+      expect(await codeOf(service.openBackup(request))).toBe("backup-not-opened");
+    }
+    expect(extension.area.data).toEqual(before);
+  });
+
+  test("an opened file is forgotten by a lock and by any other change", async () => {
+    const { service, id, file } = await backedUp();
+    const choice = { mode: "replace" } as const;
+    const first = await service.openBackup({ file, passphrase });
+    await service.editAccount({ id, changes: { name: "renamed" } });
+    expect(await codeOf(service.restore({ ...choice, token: first.token }))).toBe("not-found");
+    const second = await service.openBackup({ file, passphrase });
+    await service.lock({});
+    expect(await codeOf(service.restore({ ...choice, token: second.token }))).toBe("locked");
+    await service.unlock({ password: PASSWORD });
+    expect(await codeOf(service.restore({ ...choice, token: second.token }))).toBe("not-found");
+  });
+});

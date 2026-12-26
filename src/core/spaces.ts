@@ -23,13 +23,15 @@ export const SPACE_COLORS = [
 ];
 
 export const LONGEST_SPACE_NAME = 40;
-const MOST_SPACES = 50;
+export const MOST_SPACES = 50;
 
-const comparable = (name: string) => name.trim().toLocaleLowerCase();
+export const comparableName = (name: string) => name.trim().toLocaleLowerCase();
 
 /** Two spaces with one name could not be told apart, because colour alone is not enough. */
 export const isNameTaken = (spaces: Space[], name: string, exceptId?: string) =>
-  spaces.some((space) => space.id !== exceptId && comparable(space.name) === comparable(name));
+  spaces.some(
+    (space) => space.id !== exceptId && comparableName(space.name) === comparableName(name),
+  );
 
 /** Works out a change. `subject` names it in the list of changes that can be undone. */
 export function changeSpaces(

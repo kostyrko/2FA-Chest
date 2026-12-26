@@ -1,6 +1,6 @@
 # 7. Backup files
 
-Date: 26 December 2026. Tasks: T-032, T-033. The format is described in [backup-format.md](../backup-format.md).
+Date: 26 December 2026. Tasks: T-032 to T-034. The format is described in [backup-format.md](../backup-format.md).
 
 ## Decision
 
@@ -9,6 +9,11 @@ Date: 26 December 2026. Tasks: T-032, T-033. The format is described in [backup-
 - An export must not ask for the recovery key, because that key belongs away from the computer. So a second key is derived from it when it is made, and kept in the vault's header, encrypted with the vault key. It opens backup files but not the vault, and the recovery key can't be worked out from it.
 - A file counts as a backup only after the user has picked it, typed its passphrase, and every account in it matched the vault. The vault then remembers which accounts were in it, with their code settings. The popup counts the others.
 - That memory is stored with the counters, which have no undo copies. Undoing a change must not make an account look backed up when it isn't, and must not bring back an old counter.
+
+- Restoring finds an account in the vault by its id, or else by its secret, so an account that was added again by hand is not doubled. Merging keeps the vault's version of a changed account unless the user picks the other one.
+- The higher of two counters counts, because a lower one would repeat codes that were used. An id never moves to another secret, so undoing can't pair a secret with a counter that isn't its own.
+- A backup of one space never changes another space, also if its accounts were moved there since.
+- What is inside a file is checked like anything a user types. Being able to open a file doesn't prove who made it.
 
 ## Limits
 

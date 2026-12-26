@@ -1,4 +1,4 @@
-import type { BackupContent } from "../core/backup";
+import { type BackupContent, checkBackupContent } from "../core/backup";
 import { type Bytes, fromBase64, randomBytes, toBase64, utf8 } from "../core/bytes";
 import {
   type Argon2id,
@@ -140,10 +140,11 @@ export async function openBackupFile(
     throw new BackupNotOpenedError("The file could not be opened");
   }
   if (content?.format !== 1) throw new NewerBackupError("Unknown content");
-  if (!Array.isArray(content.accounts) || !Array.isArray(content.spaces)) {
+  try {
+    return { createdAt: file.createdAt, content: checkBackupContent(content) };
+  } catch {
     throw new NotABackupError("The content is not a backup");
   }
-  return { createdAt: file.createdAt, content };
 }
 
 function readFile(text: string): BackupFile {

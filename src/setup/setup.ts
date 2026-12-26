@@ -38,7 +38,7 @@ async function noPassword(onBack: () => void): Promise<void> {
     onPasskey: () => showMakePasskey({ corner: step(1), onMade: withPasskey, onBack: returnHere }),
     onNoLocks: async () => {
       if (await create({ noLocks: true })) {
-        finished(words.done.title, words.done.text, words.done.open);
+        ready(words.done.open);
       }
     },
     onBack,
@@ -97,7 +97,7 @@ function goodToKnow(chosen: SetupRequest, onBack: () => void): void {
       save.disabled = back.disabled = stored.disabled = true;
       save.textContent = know.creating;
       try {
-        if (await create(chosen)) finished(words.done.title, words.done.text);
+        if (await create(chosen)) ready();
       } catch (error) {
         const code = error instanceof CommandError ? error.code : "failed";
         back.disabled = stored.disabled = save.disabled = false;
@@ -126,6 +126,21 @@ function goodToKnow(chosen: SetupRequest, onBack: () => void): void {
 
 const finished = (title: string, ...messages: string[]) =>
   showStep(title, "", ...messages.map((message) => h("p", {}, message)));
+
+const ready = (...more: string[]) =>
+  showStep(
+    words.done.title,
+    "",
+    ...[words.done.text, ...more].map((message) => h("p", {}, message)),
+    h("p", { className: "end" }, words.done.restore),
+    h(
+      "div",
+      { className: "row" },
+      button(text.restore.title, () => {
+        location.href = chrome.runtime.getURL("backup/restore.html");
+      }),
+    ),
+  );
 
 const { vault } = await askBackground("state", {});
 if (vault === "none") start();

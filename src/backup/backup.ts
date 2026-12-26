@@ -1,14 +1,13 @@
 import { askProof, messageFor as proofMessage } from "../locks/ask-proof";
 import { choosePassword } from "../locks/choose-password";
-import { CommandError } from "../shared/errors";
 import type { BackupCheck, BackupRequest, Proof } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
-import { button, field, h } from "../ui/dom";
+import { button, h } from "../ui/dom";
 import { spaceSelect } from "../ui/space";
 import { showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
 import { runVaultPage } from "../ui/vault-page";
-import { LARGEST_FILE } from "../vault/backup-file";
+import { fileForm } from "./file-form";
 
 const words = text.backup;
 document.title = words.title;
@@ -55,7 +54,6 @@ async function choosePlan(plan: Plan = { space: null, withRecoveryKey: true }): 
     words.title,
     words.step(1),
     h("p", {}, words.intro),
-    h("p", {}, h("strong", {}, words.noRestoreYet)),
     ...(spaces.length > 1 ? [h("label", { className: "field" }, words.space, space)] : []),
     size,
     ...(canKeyOpenBackups
@@ -139,46 +137,17 @@ function download(file: string): void {
 
 function checkFile(): void {
   const own = words.check;
-  const file = h("input", { type: "file", accept: ".json,application/json" });
-  const chosen = field(own.file, file);
-  const input = h("input", { type: "password", autocomplete: "off" });
-  const passphrase = field(own.passphrase, input);
-  const reveal = h("input", { type: "checkbox" });
-  reveal.addEventListener("change", () => {
-    input.type = reveal.checked ? "text" : "password";
-  });
-  const check = h("button", { type: "submit", className: "primary" }, own.check);
-  const form = h(
-    "form",
-    {},
-    chosen.box,
-    passphrase.box,
-    h("label", { className: "check" }, reveal, own.show),
-    h("div", { className: "row" }, check, toSettings(isSaved ? own.later : text.ask.back)),
-  );
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const picked = file.files?.[0];
-    chosen.say(picked ? "" : own.noFile);
-    passphrase.say(picked && input.value === "" ? own.noPassphrase : "");
-    if (!picked || input.value === "" || check.disabled) return;
-    check.disabled = true;
-    check.textContent = own.checking;
-    try {
-      if (picked.size > LARGEST_FILE) throw new CommandError("not-a-backup");
-      const request = { file: await picked.text(), passphrase: input.value };
+  const form = fileForm({
+    submit: own.check,
+    // The passphrase itself has to be tried, to know that it was stored correctly.
+    allowsKey: false,
+    onSubmit: async (request) => {
+      if (!("passphrase" in request)) return;
       const result = await askBackground("checkBackup", request);
       // The vault may have been locked meanwhile, and its page shows that.
       if (form.isConnected) showResult(result);
-    } catch (error) {
-      const code = error instanceof CommandError ? error.code : "failed";
-      if (code === "not-a-backup" || code === "newer-backup") chosen.say(own.problems[code]);
-      else if (code === "backup-not-opened") passphrase.say(own.problems[code]);
-      else passphrase.say(proofMessage(error));
-    } finally {
-      check.disabled = false;
-      check.textContent = own.check;
-    }
+    },
+    other: toSettings(isSaved ? own.later : text.ask.back),
   });
   showStep(
     own.title,

@@ -1,5 +1,6 @@
 import type { AccountChanges, NewAccount, Space } from "../core/account";
 import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
+import type { RestoreChoice } from "../core/restore";
 import type { SpaceChange } from "../core/spaces";
 import type { Encrypted, PasskeyPlace, VaultHeader } from "../vault/encryption";
 
@@ -151,6 +152,41 @@ export interface BackupCheck {
   matching: number;
 }
 
+export type OpenFileRequest = { file: string } & ({ passphrase: string } | { recoveryKey: string });
+
+/** One side of an account that differs. The secret itself is not among it. */
+export interface AccountSummary {
+  issuer: string;
+  name: string;
+  hash: OtpHash;
+  digits: OtpDigits;
+  periodSeconds?: number;
+}
+
+export interface RestorePreview {
+  /** Names the opened file in the next command. */
+  token: string;
+  createdAt: string;
+  /** The name of the only space in the file, or null if the file has all of them. */
+  space: string | null;
+  added: AccountSummary[];
+  /** `id` is the one in the file. */
+  changed: {
+    id: string;
+    mine: AccountSummary;
+    saved: AccountSummary;
+    hasOtherSecret: boolean;
+  }[];
+  same: number;
+  /** What would go if everything was replaced. */
+  lost: AccountSummary[];
+}
+
+export interface RestoreResult {
+  added: number;
+  changed: number;
+}
+
 /** Commands from the extension's pages to the service worker, each with its answer. */
 export interface PageCommands {
   state: { request: object; reply: StateView };
@@ -185,6 +221,10 @@ export interface PageCommands {
   makeBackup: { request: BackupRequest & Proof; reply: { file: string } };
   /** Opens a saved file and compares it with the vault. Remembers it if everything matches. */
   checkBackup: { request: { file: string; passphrase: string }; reply: BackupCheck };
+  /** Opens a file and says what restoring would do. Changes nothing. */
+  openBackup: { request: OpenFileRequest; reply: RestorePreview };
+  /** Answers `not-found` if the vault was locked since the file was opened. */
+  restore: { request: RestoreChoice & { token: string }; reply: RestoreResult };
   hideBackupReminder: { request: { missing: number }; reply: null };
 }
 
@@ -253,6 +293,12 @@ export interface KeeperCommands {
   makeBackup: { request: BackupRequest & Proof & { header: unknown }; reply: { file: string } };
   /** If everything matches, the counters record is to be saved, which also holds this. */
   checkBackup: { request: { file: string; passphrase: string }; reply: BackupCheck };
+  openBackup: { request: OpenFileRequest; reply: RestorePreview };
+  restore: {
+    request: RestoreChoice & { token: string };
+    /** `records` are the ones to save. */
+    reply: { result: RestoreResult; records: SealedName[] };
+  };
   seal: { request: { name: SealedName; version: number }; reply: Encrypted };
   verify: { request: StoredRecord & { name: SealedName }; reply: null };
   load: { request: StoredRecords; reply: null };

@@ -34,6 +34,7 @@ export const text = {
       title: "Your vault is ready",
       text: "Open 2FA Chest from the toolbar. If you don't see its icon, click the puzzle piece and pin it.",
       open: "It has no lock. You can add a password at any time in Settings.",
+      restore: "Do you have a backup file from another computer?",
     },
     exists: "2FA Chest is already set up. Open it from the toolbar.",
   },
@@ -302,8 +303,6 @@ export const text = {
     step: (step: number) => `Step ${step} of 3`,
     intro:
       "This saves your accounts to an encrypted file. If this computer breaks or 2FA Chest is removed, that file is the only copy of your codes.",
-    noRestoreYet:
-      "This version can save and check a file, but not restore from it yet. Keep another way into each account until it can.",
     space: "What to back up",
     withKey: "My recovery key opens this file too",
     oldKey:
@@ -342,12 +341,16 @@ export const text = {
       intro:
         "Choose the file that you just saved, and enter its passphrase as you stored it. This shows that both will work when you need them.",
       introOld: "Choose a backup file and enter its passphrase. We compare it with your vault.",
+      check: "Check",
+      later: "Check later",
+    },
+    file: {
       file: "Backup file",
       passphrase: "Passphrase of the file",
       show: "Show passphrase",
-      check: "Check",
-      checking: "Checking…",
-      later: "Check later",
+      useKey: "Use my recovery key instead",
+      usePassphrase: "Use the passphrase instead",
+      opening: "Opening the file…",
       noFile: "Choose the file first.",
       noPassphrase: "Enter the passphrase.",
       problems: {
@@ -355,6 +358,8 @@ export const text = {
         "newer-backup": "This file was made by a newer version of 2FA Chest.",
         "backup-not-opened":
           "This file could not be opened. Check the passphrase. If it is right, the file is damaged. Your vault was not changed.",
+        "wrong-key":
+          "This key doesn't open the file. It must be the key that you had when you made the backup. The passphrase may still work. Your vault was not changed.",
       },
     },
     result: {
@@ -383,8 +388,70 @@ export const text = {
       checked: (when: string) => `You last checked a backup on ${when}.`,
       make: "Back up",
       check: "Check a file",
+      restore: "Restore",
     },
     reminder: { make: "Back up", hide: "Hide this reminder" },
+  },
+  restore: {
+    title: "Restore from a backup",
+    intro:
+      "Choose a backup file and enter its passphrase. Nothing changes before you have seen what is in it.",
+    open: "Open the file",
+    again: "Your vault changed or was locked, so nothing was restored. Open the file again.",
+    preview: {
+      title: "What is in this backup",
+      madeOn: (when: string) => `Made on ${when}.`,
+      space: (name: string) => `It has only the space ${name}. Your other spaces stay as they are.`,
+      added: (accounts: number) => `New: ${accounts}`,
+      addedText: "These are not in your vault. They will be added.",
+      changed: (accounts: number) => `Changed: ${accounts}`,
+      changedText: "These differ from your vault. Choose which version to keep.",
+      same: (accounts: number) => `The same: ${accounts}`,
+      sameText: "These are in your vault already and stay as they are.",
+      mine: "In your vault",
+      saved: "In the backup",
+      otherSecret: "a different secret",
+      settings: (hash: string, digits: number, seconds: number | undefined) =>
+        `${hash}, ${digits} digits${seconds === undefined ? "" : `, ${seconds} s`}`,
+      noName: "No name",
+      merge: "Merge",
+      restore: "Restore",
+      cancel: "Cancel",
+      replace: "Replace everything",
+      replaceSpace: "Replace this space",
+    },
+    confirm: {
+      title: "Replace what is in your vault?",
+      titleSpace: (name: string) => `Replace the space ${name}?`,
+      text: "Your vault will be just as it was in the backup. Changes made since then are lost.",
+      textSpace:
+        "The space will be just as it was in the backup. Changes made since then are lost.",
+      lost: (accounts: number) =>
+        accounts === 1
+          ? "This account will be deleted:"
+          : `These ${accounts} accounts will be deleted:`,
+      noUndo: "You can't undo this yet.",
+      keep: "Keep my vault",
+      confirm: "Replace",
+    },
+    done: {
+      title: "Restored",
+      merged: (added: number, changed: number) =>
+        [
+          added === 0 ? "" : added === 1 ? "1 account was added." : `${added} accounts were added.`,
+          changed === 0
+            ? ""
+            : changed === 1
+              ? "1 account was taken from the backup."
+              : `${changed} accounts were taken from the backup.`,
+        ]
+          .filter(Boolean)
+          .join(" ") || "Your vault had everything already.",
+      replaced: "Your accounts are now as they were in the backup.",
+      counted:
+        "If a site rejects a code that you ask for with “New code”, ask for another one. Codes may have been used since the backup was made.",
+      keep: "Keep the file and its passphrase. You can use them again.",
+    },
   },
   settings: {
     title: "Settings",
