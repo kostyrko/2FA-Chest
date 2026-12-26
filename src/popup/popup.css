@@ -473,3 +473,85 @@ label.check {
 .screen > .error {
   padding: 0 16px 8px;
 }
+
+/* Workbench has one more button beside each code, and the name still needs its room. */
+.accounts li:has(.test) .edit {
+  width: 28px;
+}
+
+.workbench .pinned .code.large {
+  font-size: 40px;
+}
+
+/* The stripes and the words keep a test code from ever being taken for a real one. */
+.test-code {
+  padding: 8px;
+  border-radius: 18px;
+  background: repeating-linear-gradient(-45deg, #5b3fa8 0 8px, #8a72cf 8px 16px);
+}
+
+.test-code > div {
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.test-code .mode {
+  color: var(--workbench);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.test-code .code:empty::before {
+  content: "••• •••";
+  color: var(--text-secondary);
+}
+
+.cases {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cases .case {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  width: 100%;
+  padding: 8px 14px;
+  gap: 0 10px;
+  font-weight: 400;
+}
+
+.cases .look,
+.result.look {
+  color: var(--attention);
+  font-weight: 600;
+}
+
+.cases .expected,
+.result.expected {
+  color: var(--action);
+  font-weight: 600;
+}
+
+.question {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.body p:empty {
+  display: none;
+}
+
+.body .row .primary {
+  flex: 1;
+  margin-top: 0;
+  padding: 0 16px;
+}

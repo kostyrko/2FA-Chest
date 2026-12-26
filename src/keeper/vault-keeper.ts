@@ -10,10 +10,21 @@ import {
 import { type BackupContent, backupContent, codeSettings, compareBackup } from "../core/backup";
 import { encodeBase32 } from "../core/base32";
 import { type Bytes, fromBase64 } from "../core/bytes";
+import {
+  type Attempt,
+  answered,
+  type CaseName,
+  isCase,
+  LONGEST_NOTE,
+  newRun,
+  stepFor,
+  type TestRun,
+  windowOf,
+} from "../core/code-tests";
 import { type ExportPart, readCode } from "../core/google-export";
 import { addUse, type History, NO_HISTORY, setOutcome, withoutOld } from "../core/history";
 import { InvalidInputError } from "../core/invalid-input";
-import { hotp, nextCodeAt, totp } from "../core/otp";
+import { hotp, nextCodeAt, timeStep, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
 import { asExplained, explainCodes, type TypedCode } from "../core/rejected-code";
 import { lostAccounts, matchAccounts, restore } from "../core/restore";
@@ -31,9 +42,11 @@ import type {
   KeeperCommands,
   LabelFilter,
   Proof,
+  RunView,
   SealedName,
   StoredRecord,
   StoredRecords,
+  TestRequest,
   VaultAction,
 } from "../shared/messages";
 import { MIN_PASSWORD_LENGTH } from "../shared/password-rules";
@@ -125,6 +138,9 @@ interface Unlocked extends Contents {
   opened?: { token: string; content: BackupContent };
   collected: Collected;
   filter: LabelFilter;
+  /** Code tests, by account. They are gone with the next lock. */
+  tests: Map<string, TestRun>;
+  testing: string | null;
 }
 
 export interface KeeperOptions {
@@ -292,7 +308,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   };
 
   view = async () => {
-    const { vault, counters, asked, filter } = this.#required();
+    const { vault, counters, asked, filter, testing } = this.#required();
     const { data } = vault;
     const now = this.#options.clock();
     const accounts = await Promise.all(
@@ -305,7 +321,12 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     this.#required();
     const { checkedAt = null, accounts: saved = {} } = counters.backup ?? {};
     const missing = data.accounts.filter((each) => saved[each.id] !== codeSettings(each)).length;
-    return { spaces: data.spaces, accounts, filter, backup: { missing, checkedAt } };
+    return {
+      ...{ spaces: data.spaces, accounts, filter },
+      // The account may have been deleted meanwhile.
+      testing: data.accounts.some(({ id }) => id === testing) ? testing : null,
+      backup: { missing, checkedAt },
+    };
   };
 
   setFilter: Handlers<KeeperCommands>["setFilter"] = async (filter) => {
@@ -468,6 +489,21 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       unlocked.pending = { history: setOutcome(history, change.id, change.outcome) };
     }
     return null;
+  };
+
+  codeTest: Handlers<KeeperCommands>["codeTest"] = async (request) => {
+    const { id } = request;
+    const { tests, vault } = this.#use();
+    const account = find(vault.data, id);
+    const { periodSeconds } = account;
+    if (periodSeconds === undefined) throw new InvalidInputError("Only for time-based accounts");
+    const now = this.#options.clock();
+    const before = tests.get(id) ?? newRun();
+    const run = await changedRun(before, request, { ...account, periodSeconds }, now);
+    const unlocked = this.#required();
+    unlocked.tests.set(id, run);
+    unlocked.testing = request.kind === "leave" ? null : id;
+    return runView(run, periodSeconds, now);
   };
 
   makeBackup: Handlers<KeeperCommands>["makeBackup"] = async (request) => {
@@ -733,6 +769,8 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       pending: {},
       collected: nothingCollected(),
       filter: { environment: null, role: null },
+      tests: new Map(),
+      testing: null,
       asked: new Set(),
     };
     this.#use();
@@ -958,6 +996,90 @@ function checkTyped(codes: TypedCode[], now: number): TypedCode[] {
     }
     return { code, at };
   });
+}
+
+type TimedAccount = Account & { periodSeconds: number };
+
+async function changedRun(
+  run: TestRun,
+  request: TestRequest,
+  account: TimedAccount,
+  now: number,
+): Promise<TestRun> {
+  const { kind } = request;
+  if (kind === "view" || kind === "leave") return run;
+  // The server still remembers which code it accepted.
+  if (kind === "restart") return { ...newRun(), accepted: run.accepted };
+  const { name } = request;
+  if (name === null) return { ...run, active: null };
+  if (!isCase(name)) throw new InvalidInputError("Unknown test");
+  if (kind === "open") {
+    const { note } = run.attempts[name] ?? {};
+    const attempt = await newAttempt(run, name, account, now);
+    const attempts = { ...run.attempts, [name]: { ...attempt, ...(note ? { note } : {}) } };
+    return { ...run, active: name, attempts };
+  }
+  const attempt = run.attempts[name];
+  if (!attempt) throw new InvalidInputError("This test was not started");
+  const withAttempt = (changes: Partial<Attempt>): TestRun => ({
+    ...run,
+    attempts: { ...run.attempts, [name]: { ...attempt, ...changes } },
+  });
+  if (kind === "used") return withAttempt({ usedAt: now });
+  if (kind === "note") {
+    if (typeof request.note !== "string" || request.note.length > LONGEST_NOTE) {
+      throw new InvalidInputError("Invalid note");
+    }
+    return withAttempt({ note: request.note.trim() });
+  }
+  const { answer, wasInTime } = request;
+  if (!["accepted", "rejected", "skipped"].includes(answer) || typeof wasInTime !== "boolean") {
+    throw new InvalidInputError("Unknown answer");
+  }
+  return answered(run, name, answer, wasInTime, now);
+}
+
+async function newAttempt(
+  run: TestRun,
+  name: CaseName,
+  account: TimedAccount,
+  now: number,
+): Promise<Attempt> {
+  const { periodSeconds, hash, digits } = account;
+  const settings = { secret: fromBase64(account.secret), hash, digits };
+  if (name === "reused") {
+    const { accepted } = run;
+    // A code that has expired as well would prove nothing.
+    if (!accepted || accepted.step !== timeStep(periodSeconds, now)) {
+      throw new CommandError("not-found");
+    }
+    return accepted;
+  }
+  let step = stepFor(name, run, periodSeconds, now);
+  let code = await hotp(settings, step);
+  // A lost zero must not be taken for the result of another test, so only its own test has one.
+  const hasZero = name === "leading-zero";
+  while (name !== "far-future" && code.startsWith("0") !== hasZero)
+    code = await hotp(settings, ++step);
+  return { step, code };
+}
+
+function runView(run: TestRun, periodSeconds: number, now: number): RunView {
+  const period = periodSeconds * 1000;
+  const cases = Object.entries(run.attempts).map(([name, attempt]) => {
+    const { step, code, usedAt = null, outcome = null, note = "" } = attempt;
+    const { from, until } = windowOf(name as CaseName, step, periodSeconds);
+    const times = { from, until, startsAt: step * period, endsAt: (step + 1) * period };
+    return [name, { code: from <= now ? code : "", ...times, usedAt, outcome, note }];
+  });
+  const { active, accepted } = run;
+  const endsAt = accepted ? (accepted.step + 1) * period : 0;
+  const isCurrent = accepted?.step === timeStep(periodSeconds, now);
+  return {
+    active,
+    cases: Object.fromEntries(cases),
+    reusableUntil: isCurrent ? endsAt : null,
+  };
 }
 
 async function viewOf(account: Account, now: number, counter?: number): Promise<AccountView> {

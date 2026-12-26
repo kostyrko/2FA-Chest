@@ -59,7 +59,7 @@ test("uses are recorded once the user asks for it, and can be noted, exported an
   await page.getByRole("button", { name: "Save the file" }).click();
   const csv = await readFile(await (await saving).path(), "utf8");
   expect(csv.trim().split("\r\n")).toHaveLength(2);
-  expect(csv).toContain(`"https://shop.example","filled","signed-in","'=Shop","me"`);
+  expect(csv).toContain(`"https://shop.example","filled","","signed-in","'=Shop","me"`);
   expect(csv).not.toMatch(/private|"\d{8}"/);
 
   await page.reload();

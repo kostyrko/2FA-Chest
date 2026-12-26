@@ -1,4 +1,5 @@
 import type { AccountChanges, Labels, NewAccount, Space } from "../core/account";
+import type { Answer, Attempt, CaseName } from "../core/code-tests";
 import type { ExportPart } from "../core/google-export";
 import type { History, Outcome, Use, UseRequest } from "../core/history";
 import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
@@ -39,6 +40,8 @@ export interface VaultView {
   spaces: Space[];
   accounts: AccountView[];
   filter: LabelFilter;
+  /** The account whose code tests are on screen. */
+  testing: string | null;
   /** How many accounts are not in a checked backup, and when one was last checked. */
   backup: { missing: number; checkedAt: string | null };
 }
@@ -318,6 +321,8 @@ export interface PageCommands {
   /** Also removes what is too old. */
   history: { request: object; reply: HistoryView };
   changeHistory: { request: HistoryChange; reply: null };
+  /** Answers `invalid` unless Workbench is on. */
+  codeTest: { request: TestRequest; reply: RunView };
   hideBackupReminder: { request: { missing: number }; reply: null };
 }
 
@@ -325,6 +330,40 @@ export type HistoryChange =
   | { kind: "switch"; isOn: History["isOn"] }
   | { kind: "outcome"; id: string; outcome: Outcome | null }
   | { kind: "clear" };
+
+/** A step in the tests of one time-based account. The answer is always the whole run. */
+export type TestRequest = { id: string } & (
+  | { kind: "view" }
+  /** Makes a new code for this case, which then stays the same. Null goes to the list. */
+  | { kind: "open"; name: CaseName | null }
+  /** Leaves the tests. The run is kept until the vault is locked. */
+  | { kind: "leave" }
+  | { kind: "used"; name: CaseName }
+  | { kind: "answer"; name: CaseName; answer: Answer; wasInTime: boolean }
+  | { kind: "note"; name: CaseName; note: string }
+  | { kind: "restart" }
+);
+
+export interface CaseView {
+  /** Empty until `from`. */
+  code: string;
+  /** While the code stands for the case. Milliseconds since 1970, or null without an end. */
+  from: number;
+  until: number | null;
+  /** While the code is, was or will be the current one. */
+  startsAt: number;
+  endsAt: number;
+  usedAt: number | null;
+  outcome: Attempt["outcome"] | null;
+  note: string;
+}
+
+export interface RunView {
+  active: CaseName | null;
+  cases: Partial<Record<CaseName, CaseView>>;
+  /** Until when an accepted code can be tried again, or null if there is none. */
+  reusableUntil: number | null;
+}
 
 export interface StoredRecord {
   version: number;
@@ -397,6 +436,7 @@ export interface KeeperCommands {
   recordUse: { request: UseRequest; reply: { changed: boolean } };
   history: { request: object; reply: HistoryView & { changed: boolean } };
   changeHistory: { request: HistoryChange; reply: null };
+  codeTest: { request: TestRequest; reply: RunView };
   makeBackup: { request: BackupRequest & Proof & { header: unknown }; reply: { file: string } };
   /** If everything matches, the counters record is to be saved, which also holds this. */
   checkBackup: { request: { file: string; passphrase: string }; reply: BackupCheck };
