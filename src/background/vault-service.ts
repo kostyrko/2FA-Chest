@@ -259,6 +259,20 @@ export class VaultService implements Handlers<PageCommands> {
       return null;
     });
 
+  explainCodes: Handlers<PageCommands>["explainCodes"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      return this.#options.askKeeper("explainCodes", request);
+    });
+
+  fixAccount: Handlers<PageCommands>["fixAccount"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const reply = await this.#options.askKeeper("fixAccount", request);
+      await this.#save(["vault"]);
+      return reply;
+    });
+
   deleteAccount: Handlers<PageCommands>["deleteAccount"] = (request) =>
     this.#inTurn(async () => {
       await this.#syncKeeper();

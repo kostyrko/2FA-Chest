@@ -14,6 +14,7 @@ import { type Bytes, fromBase64 } from "../core/bytes";
 import { type ExportPart, readCode } from "../core/google-export";
 import { hotp, nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
+import { asExplained, explainCodes, type TypedCode } from "../core/rejected-code";
 import { lostAccounts, matchAccounts, restore } from "../core/restore";
 import { makeSetupLink } from "../core/setup-link";
 import { changeSpaces, SPACE_COLORS } from "../core/spaces";
@@ -353,6 +354,33 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       }),
     };
     return { changed: true };
+  };
+
+  explainCodes: Handlers<KeeperCommands>["explainCodes"] = async ({ id, codes }) => {
+    const { vault } = this.#use();
+    const typed = checkTyped(codes, this.#options.clock());
+    const explanation = await explainCodes(find(vault.data, id), typed);
+    this.#required();
+    return explanation;
+  };
+
+  fixAccount: Handlers<KeeperCommands>["fixAccount"] = async ({ id, codes }) => {
+    const before = find(this.#use().vault.data, id);
+    // Worked out again, so that nothing but the codes decides what is changed.
+    const typed = checkTyped(codes, this.#options.clock());
+    const fixed = asExplained(before, await explainCodes(before, typed));
+    if (!fixed) throw new CommandError("not-found");
+    // An id always stays with one secret, which backups and the undo list count on.
+    const after = fixed.secret === before.secret ? fixed : { ...fixed, id: crypto.randomUUID() };
+    const unlocked = this.#required();
+    const { data } = unlocked.vault;
+    unlocked.pending = {
+      vault: this.#version("edit-account", accountLabel(after), {
+        ...data,
+        accounts: data.accounts.map((account) => (account.id === id ? after : account)),
+      }),
+    };
+    return { id: after.id };
   };
 
   deleteAccount: Handlers<KeeperCommands>["deleteAccount"] = async ({ id }) => {
@@ -855,6 +883,24 @@ const inOrder = (accounts: Account[]) =>
   accounts.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.order - a.order);
 
 /** `counter` belongs to the last code of a counter-based account, if it may be shown. */
+/** How long a typed code can be used, in milliseconds. */
+const TYPED_FOR = 15 * 60_000;
+
+function checkTyped(codes: TypedCode[], now: number): TypedCode[] {
+  if (!Array.isArray(codes) || codes.length === 0 || codes.length > 2) {
+    throw new InvalidInputError("One or two codes are needed");
+  }
+  return codes.map(({ code, at }) => {
+    if (typeof code !== "string" || !/^[0-9]{6,8}$/.test(code)) {
+      throw new InvalidInputError("Not a code");
+    }
+    if (!Number.isFinite(at) || Math.abs(now - at) > TYPED_FOR) {
+      throw new InvalidInputError("Typed too long ago");
+    }
+    return { code, at };
+  });
+}
+
 async function viewOf(account: Account, now: number, counter?: number): Promise<AccountView> {
   const { id, spaceId, type, issuer, name, pinned, hash, digits, periodSeconds } = account;
   const settings = { secret: fromBase64(account.secret), hash, digits };

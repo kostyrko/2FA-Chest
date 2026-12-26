@@ -1,6 +1,7 @@
 import type { AccountChanges, Labels, NewAccount, Space } from "../core/account";
 import type { ExportPart } from "../core/google-export";
 import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
+import type { Explanation, TypedCode } from "../core/rejected-code";
 import type { RestoreChoice } from "../core/restore";
 import type { SpaceChange } from "../core/spaces";
 import type { Encrypted, PasskeyPlace, VaultHeader } from "../vault/encryption";
@@ -56,6 +57,11 @@ export interface EditRequest {
   id: string;
   /** Only what the user changed, so that a change made in another tab is kept. */
   changes: AccountChanges;
+}
+
+export interface CodesRequest {
+  id: string;
+  codes: TypedCode[];
 }
 
 export type AddReply =
@@ -266,6 +272,13 @@ export interface PageCommands {
   /** The code that a time-based account would show after these changes. Nothing is changed. */
   previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
   editAccount: { request: EditRequest; reply: null };
+  /** Finds out why a site rejects this account's codes, from one or two codes that work. */
+  explainCodes: { request: CodesRequest; reply: Explanation };
+  /**
+   * Changes the account so that it gives these two codes. It gets a new id if its secret
+   * changes. Answers `not-found` if they don't explain anything.
+   */
+  fixAccount: { request: CodesRequest; reply: { id: string } };
   deleteAccount: { request: { id: string }; reply: null };
   changeSpaces: { request: { change: SpaceChange }; reply: null };
   setLastSpace: { request: { id: string | null }; reply: null };
@@ -351,6 +364,8 @@ export interface KeeperCommands {
   addAccount: { request: AddRequest; reply: AddReply };
   /** `changed` is false if there is nothing to save. */
   editAccount: { request: EditRequest; reply: { changed: boolean } };
+  explainCodes: { request: CodesRequest; reply: Explanation };
+  fixAccount: { request: CodesRequest; reply: { id: string } };
   deleteAccount: { request: { id: string }; reply: null };
   changeSpaces: { request: { change: SpaceChange }; reply: { changed: boolean } };
   setFilter: { request: LabelFilter; reply: null };

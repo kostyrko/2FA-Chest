@@ -20,6 +20,7 @@ import { text } from "../ui/text.en";
 import { timeRing } from "../ui/time-ring";
 import { undoLast } from "../ui/undo-last";
 import { runVaultPage, show } from "../ui/vault-page";
+import { explainRejection } from "./rejected";
 import { showSecret } from "./secret";
 
 const words = text.account;
@@ -182,6 +183,10 @@ function showEditor(saved: AccountView, spaces: Space[], labelled: AccountView[]
       { className: "end row" },
       // What the user has typed so far is still there afterwards.
       button(text.secret.show, () => showSecret(saved, open)),
+      // A counter-based code tells too little, and asking for one uses it up.
+      ...(saved.type === "hotp"
+        ? []
+        : [button(text.rejected.show, () => explainRejection(saved, open, openAccount))]),
       button(words.delete, () => confirmDelete(saved), "danger"),
     ),
   );

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DeviceSettings } from "../../src/background/device-settings";
 import { type AskKeeper, VaultService, waitAfter } from "../../src/background/vault-service";
 import { type Bytes, randomBytes, toBase64, utf8 } from "../../src/core/bytes";
+import { type TotpSettings, totp } from "../../src/core/otp";
 import { newRecoveryKey, readRecoveryKey } from "../../src/core/recovery-key";
 import { SPACE_COLORS, type SpaceChange } from "../../src/core/spaces";
 import { VaultKeeper } from "../../src/keeper/vault-keeper";
@@ -1533,5 +1534,70 @@ describe("labels", () => {
     expect((await service.state({})).workbench).toBe(true);
     await service.unlock({ password: PASSWORD });
     expect((await service.view({})).filter).toEqual({ environment: null, role: null });
+  });
+});
+
+describe("a rejected code", () => {
+  const code = async (changes: Partial<TotpSettings>, at: number) => ({
+    at,
+    code: await totp({ secret: utf8("12345678901234567890"), ...changes } as TotpSettings, at),
+  });
+
+  beforeEach(() => {
+    extension.clock = Date.UTC(2026, 11, 26, 19);
+  });
+
+  test("is explained and fixed in one step that can be undone", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    const id = await extension.add();
+    const site = { hash: "SHA-256", digits: 6, periodSeconds: 60 } as const;
+    const first = await code(site, extension.clock);
+    extension.wait(60_000);
+    const codes = [first, await code(site, extension.clock)];
+    const one = await service.explainCodes({ id, codes: [first] });
+    expect(one).toMatchObject({ isSure: false, changes: site });
+    expect(await codeOf(service.fixAccount({ id, codes: [first] }))).toBe("not-found");
+    expect(await service.fixAccount({ id, codes })).toEqual({ id });
+    expect((await service.view({})).accounts).toMatchObject([{ id, ...site }]);
+    const { version, changes } = await service.undoList({});
+    await service.undo({ version, before: changes[0]?.before ?? 0 });
+    expect((await service.view({})).accounts).toMatchObject([{ digits: 8 }]);
+  });
+
+  test("a changed secret gives the account a new id, so that a new backup is asked for", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    const id = await extension.add();
+    const { secret: letters } = await service.showSecret({ id, password: PASSWORD });
+    const site = { secret: utf8(letters), hash: "SHA-1", digits: 8, periodSeconds: 30 } as const;
+    const first = await code(site, extension.clock);
+    extension.wait(30_000);
+    const codes = [first, await code(site, extension.clock)];
+    const fixed = await service.fixAccount({ id, codes });
+    expect(fixed.id).not.toBe(id);
+    const { accounts } = await service.view({});
+    expect(accounts).toMatchObject([{ id: fixed.id, code: codes[1]?.code }]);
+  });
+
+  test("refuses old codes, other text, and an account without time", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    const id = await extension.add();
+    const at = extension.clock;
+    for (const codes of [
+      [],
+      [{ code: "12345", at }],
+      [{ code: "123456", at: at + 16 * 60_000 }],
+      [1, 2, 3].map(() => ({ code: "123456", at })),
+    ]) {
+      expect(await codeOf(service.explainCodes({ id, codes }))).toBe("invalid");
+    }
+    const { spaces } = await service.view({});
+    const { periodSeconds: _, ...timeless } = newAccount(spaces[0]?.id ?? "");
+    const counted = { ...timeless, type: "hotp" as const, counter: 0 };
+    const reply = await service.addAccount({ account: counted, evenIfDuplicate: true });
+    const request = { id: "added" in reply ? reply.added : "", codes: [{ code: "123456", at }] };
+    expect(await codeOf(service.explainCodes(request))).toBe("invalid");
   });
 });
