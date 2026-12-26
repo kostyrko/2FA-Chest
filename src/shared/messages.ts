@@ -1,5 +1,6 @@
 import type { AccountChanges, Labels, NewAccount, Space } from "../core/account";
 import type { ExportPart } from "../core/google-export";
+import type { History, Outcome, Use, UseRequest } from "../core/history";
 import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
 import type { Explanation, TypedCode } from "../core/rejected-code";
 import type { RestoreChoice } from "../core/restore";
@@ -26,6 +27,12 @@ export interface AccountView extends Labels {
   digits: OtpDigits;
   /** Missing for a counter-based account. */
   periodSeconds?: number;
+}
+
+export interface HistoryView {
+  isOn: boolean;
+  /** Newest first. */
+  uses: Use[];
 }
 
 export interface VaultView {
@@ -306,8 +313,18 @@ export interface PageCommands {
   setWorkbench: { request: { on: boolean }; reply: null };
   /** Remembered until the next lock, because labels must not be stored unencrypted. */
   setFilter: { request: LabelFilter; reply: null };
+  /** Does nothing while the usage history is off. */
+  recordUse: { request: UseRequest; reply: null };
+  /** Also removes what is too old. */
+  history: { request: object; reply: HistoryView };
+  changeHistory: { request: HistoryChange; reply: null };
   hideBackupReminder: { request: { missing: number }; reply: null };
 }
+
+export type HistoryChange =
+  | { kind: "switch"; isOn: History["isOn"] }
+  | { kind: "outcome"; id: string; outcome: Outcome | null }
+  | { kind: "clear" };
 
 export interface StoredRecord {
   version: number;
@@ -319,6 +336,8 @@ export interface StoredRecords {
   vault: StoredRecord;
   /** Null until there has been a counter-based account. */
   counters: StoredRecord | null;
+  /** Null until the user has turned the usage history on. */
+  history: StoredRecord | null;
 }
 
 /** The encrypted records, by their names in storage. */
@@ -374,6 +393,10 @@ export interface KeeperCommands {
   setFilter: { request: LabelFilter; reply: null };
   previewCode: { request: EditRequest; reply: { code: string; codeEndsAt: number } };
   newCode: { request: { id: string }; reply: null };
+  /** `changed` is false if there is nothing to save. */
+  recordUse: { request: UseRequest; reply: { changed: boolean } };
+  history: { request: object; reply: HistoryView & { changed: boolean } };
+  changeHistory: { request: HistoryChange; reply: null };
   makeBackup: { request: BackupRequest & Proof & { header: unknown }; reply: { file: string } };
   /** If everything matches, the counters record is to be saved, which also holds this. */
   checkBackup: { request: { file: string; passphrase: string }; reply: BackupCheck };

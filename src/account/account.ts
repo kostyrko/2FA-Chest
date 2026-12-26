@@ -14,6 +14,7 @@ import { confirmDanger } from "../ui/confirm";
 import { largeCode } from "../ui/copy-code";
 import { button, field, h } from "../ui/dom";
 import { labelsIn } from "../ui/labels";
+import { recordUse } from "../ui/record-use";
 import { spaceSelect } from "../ui/space";
 import { pageFrame } from "../ui/steps";
 import { text } from "../ui/text.en";
@@ -141,7 +142,9 @@ function showEditor(
             "div",
             { className: "tray" },
             h("p", { className: "quiet" }, text.add.codeNow),
-            largeCode(code, ring.element),
+            largeCode(code, ring.element, () =>
+              recordUse({ id: saved.id, action: "copied", site: null }),
+            ),
           ),
         ]),
     issuer.box,

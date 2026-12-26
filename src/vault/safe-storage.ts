@@ -39,6 +39,8 @@ const RECORD = "record:";
 export const UNDOABLE = "vault";
 /** Has no undo copies: an old counter would repeat codes that were used. */
 export const COUNTERS = "counters";
+/** Has no undo copies either, so that clearing it really removes it. */
+export const HISTORY = "history";
 export const UNDO_LIMIT = 10;
 
 const recordKey = (name: string, version: number) => `${RECORD}${name}:${version}`;

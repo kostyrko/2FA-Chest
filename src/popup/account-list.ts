@@ -10,6 +10,7 @@ import { codeButton, copying } from "../ui/copy-code";
 import { button, h } from "../ui/dom";
 import { icon } from "../ui/icons";
 import { isSameLabel, labelledName, labelsIn, labelTags } from "../ui/labels";
+import { recordUse } from "../ui/record-use";
 import { spaceDot, spaceSelect } from "../ui/space";
 import { text } from "../ui/text.en";
 import { SOON, timeRing } from "../ui/time-ring";
@@ -108,12 +109,17 @@ export async function accountList(
   const siteOf = (account: AccountView) =>
     site && isOnSite(account) ? text.sites.on(siteLabel(site.origin)) : "";
 
+  const copied: Copied = (id) =>
+    void recordUse({ id, action: "copied", site: site?.origin ?? null });
   const fillFor = (account: AccountView): Fill | null =>
     site && isOnSite(account)
       ? async (code) => {
           problem.textContent = "";
           const result = await fillCode(site, code);
-          if (result.kind === "filled") return window.close();
+          if (result.kind === "filled") {
+            await recordUse({ id: account.id, action: "filled", site: site.origin });
+            return window.close();
+          }
           problem.textContent =
             result.kind === "other-frame"
               ? text.fill.problems["other-frame"](siteLabel(result.address))
@@ -145,6 +151,7 @@ export async function accountList(
         ? accountOnLid(first, spaceOf(first), labels(first), newCode, {
             site: siteOf(first),
             fill: fillFor(first),
+            copied,
           })
         : undefined;
     lid.replaceChildren(...mode, top, ...(onLid ? [onLid.element] : []));
@@ -153,13 +160,10 @@ export async function accountList(
       (account) => account.id !== onLid?.id && matches(account, view, query, workbench),
     );
     const toRow = (account: AccountView) =>
-      accountRow(
-        account,
-        spaceOf(account),
-        labels(account),
-        newCode,
-        query === "" ? fillFor(account) : null,
-      );
+      accountRow(account, spaceOf(account), labels(account), newCode, {
+        fill: query === "" ? fillFor(account) : null,
+        copied,
+      });
     // A search is ordered as the list is, since the user looks for something else.
     const onSite = (query === "" ? found.filter(isOnSite) : []).map(toRow);
     const others = found.filter((each) => query !== "" || !isOnSite(each)).map(toRow);
@@ -345,6 +349,7 @@ function switcher(spaces: Space[], start: string | null, onChange: (id: string |
 
 /** Puts this code into the open page. */
 type Fill = (code: string) => Promise<void>;
+type Copied = (id: string) => void;
 type NewCode = (id: string) => Promise<void>;
 
 /**
@@ -356,7 +361,7 @@ function accountOnLid(
   space: string,
   tags: HTMLElement[],
   newCode: NewCode,
-  { site, fill }: { site: string; fill: Fill | null },
+  { site, fill, copied }: { site: string; fill: Fill | null; copied: Copied },
 ): Shown {
   const code = codeOf(first, "code large");
   const below = h("div", { className: "below" });
@@ -383,6 +388,7 @@ function accountOnLid(
   const { heard, copy } = copying(
     () => code.current().code,
     () => {
+      copied(first.id);
       isCopied = true;
       codeCopies.showCopied(true);
       latch.textContent = text.code.copied;
@@ -489,7 +495,7 @@ function accountRow(
   space: string,
   tags: HTMLElement[],
   newCode: NewCode,
-  fill: Fill | null,
+  { fill, copied }: { fill: Fill | null; copied: Copied },
 ): Shown {
   const label = tags.length > 0 ? labelledName(first) : accountLabel(first);
   const code = codeOf(first, "code");
@@ -515,6 +521,7 @@ function accountRow(
   const { heard, copy } = copying(
     () => code.current().code,
     () => {
+      copied(first.id);
       isCopied = true;
       symbol.replaceChildren(icon("done"));
       copyButton.classList.add("copied");

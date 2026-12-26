@@ -89,6 +89,17 @@ async function showSettings(done?: { section: Section; message: string }): Promi
           }),
         ),
       ),
+      section(
+        text.history.title,
+        h("p", {}, text.history.settings),
+        h(
+          "div",
+          { className: "row" },
+          button(text.history.open, () => {
+            location.href = chrome.runtime.getURL("history/history.html");
+          }),
+        ),
+      ),
       section(text.workbench.title, ...workbenchSwitch(workbench)),
       section(
         words.password.title,

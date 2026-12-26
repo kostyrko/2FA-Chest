@@ -260,6 +260,7 @@ describe("locking", () => {
       header: header?.content,
       vault: { version: vault?.version ?? 0, sealed: vault?.content as never },
       counters: null,
+      history: null,
       autoLockMinutes: 5,
     };
   }
@@ -1599,5 +1600,79 @@ describe("a rejected code", () => {
     const reply = await service.addAccount({ account: counted, evenIfDuplicate: true });
     const request = { id: "added" in reply ? reply.added : "", codes: [{ code: "123456", at }] };
     expect(await codeOf(service.explainCodes(request))).toBe("invalid");
+  });
+});
+
+describe("The usage history", () => {
+  const site = "https://shop.example";
+
+  test("is off at first, and survives locking and a new password", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    const id = await extension.add();
+    await service.recordUse({ id, action: "filled", site });
+    expect(await service.history({})).toEqual({ isOn: false, uses: [] });
+    expect(JSON.stringify(Object.keys(extension.area.data))).not.toContain("history");
+
+    await service.changeHistory({ kind: "switch", isOn: true });
+    await service.recordUse({ id, action: "filled", site });
+    extension.wait(MINUTE);
+    await service.recordUse({ id, action: "copied", site: null });
+    const { uses } = await service.history({});
+    expect(uses).toMatchObject([
+      { action: "copied", site: null },
+      { action: "filled", site, space: "Personal", issuer: "Zebra Bank" },
+    ]);
+    await service.changeHistory({
+      ...{ kind: "outcome", id: uses[1]?.id ?? "", outcome: "signed-in" },
+    });
+    // No use of a code pushes an undo copy out (P-1).
+    expect((await service.undoList({})).changes).toHaveLength(1);
+    expect(JSON.stringify(extension.area.data)).not.toContain("shop.example");
+
+    // Without any lock the vault gets a new key, and everything has to follow.
+    await service.changeLocks({ password: PASSWORD, noLocks: true, newPassword: null });
+    await service.changeLocks({ newPassword: "another invented password" });
+    await service.lock({});
+    expect(await codeOf(service.history({}))).toBe("locked");
+    await service.unlock({ password: "another invented password" });
+    expect((await service.history({})).uses).toMatchObject([{}, { outcome: "signed-in" }]);
+  });
+
+  test("old entries leave the storage when the history is opened, and all when cleared", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    const id = await extension.add();
+    await service.changeHistory({ kind: "switch", isOn: true });
+    await service.recordUse({ id, action: "filled", site });
+    const stored = () => {
+      const keys = Object.keys(extension.area.data).filter((key) => key.includes("history"));
+      expect(keys).toHaveLength(1);
+      return keys[0];
+    };
+    const before = stored();
+    extension.clock += 91 * 24 * 60 * MINUTE;
+    await service.unlock({ password: PASSWORD });
+    expect((await service.history({})).uses).toEqual([]);
+    expect(stored()).not.toBe(before);
+    await service.recordUse({ id, action: "copied", site });
+    await service.changeHistory({ kind: "clear" });
+    expect(await service.history({})).toEqual({ isOn: true, uses: [] });
+    stored();
+  });
+
+  test("damage to it does not keep anyone from the codes", async () => {
+    const { service, area } = extension;
+    await service.setup({ password: PASSWORD });
+    await extension.add();
+    await service.changeHistory({ kind: "switch", isOn: true });
+    await service.lock({});
+    const key = Object.keys(area.data).find((each) => each.includes("history")) ?? "";
+    area.data[key] = { nothing: "useful" };
+    await service.unlock({ password: PASSWORD });
+    expect((await service.view({})).accounts).toHaveLength(1);
+    expect(await service.history({})).toEqual({ isOn: false, uses: [] });
+    await service.changeHistory({ kind: "switch", isOn: true });
+    expect(await service.history({})).toEqual({ isOn: true, uses: [] });
   });
 });
