@@ -239,6 +239,43 @@ export const text = {
     next: "Continue",
     back: "Back",
   },
+  rejected: {
+    show: "Why was my code rejected?",
+    title: (account: string) => `Codes of ${account}`,
+    about:
+      "Get a code that the site accepts, for example from the app on your phone, and type it here. We compare it with your account. It is not sent or saved.",
+    first: "A code that works right now",
+    second: "The next code",
+    invalid: "A code has 6, 7 or 8 digits.",
+    same: "This is the same code. Wait until your other app shows the next one.",
+    check: "Check",
+    checking: "Trying other settings…",
+    right:
+      "This code is correct, and your account shows the same one. The site may have refused it because it was used before, or because it came too late. Wait for the next code and try again.",
+    nothing:
+      "No setting that we know gives this code. The secret is probably different. Set up 2FA again on the site and scan its new QR code. If you mistyped the code, try the next one.",
+    disagree:
+      "The two codes don't fit together. One may have been mistyped. Start again with a new code.",
+    late: "Too much time has passed since the first code. Start again.",
+    hash: (site: string, own: string) => `This site uses ${site}. Your account is set to ${own}.`,
+    digits: (site: number, own: number) =>
+      `This site uses ${site} digits. Your account is set to ${own}.`,
+    period: (site: number, own: number) =>
+      `This site changes its code every ${site} seconds. Your account is set to ${own}.`,
+    text: "This site uses the letters of the secret as they are, instead of decoding them. That is unusual, and a mistake in the site.",
+    behind: (time: string) =>
+      `This computer's clock is about ${time} behind. Set it to the right time in your system settings, under date and time.`,
+    ahead: (time: string) =>
+      `This computer's clock is about ${time} ahead. Set it to the right time in your system settings, under date and time.`,
+    time: (seconds: number) =>
+      seconds < 120 ? `${seconds} seconds` : `${Math.round(seconds / 60)} minutes`,
+    unsure: "It looks like this:",
+    again: "One code can fit by chance. To be sure, wait for the next one and type it too.",
+    fix: "Fix it",
+    fixed: "Fixed. Your account now gives the same codes as your other app.",
+    restart: "Start again",
+    back: "Back to the account",
+  },
   secret: {
     show: "Show secret or QR code",
     explanation: "Anyone who sees them can make codes for this account.",
