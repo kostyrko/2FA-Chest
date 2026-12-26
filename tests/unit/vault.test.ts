@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DeviceSettings } from "../../src/background/device-settings";
 import { type AskKeeper, VaultService, waitAfter } from "../../src/background/vault-service";
-import { randomBytes, toBase64 } from "../../src/core/bytes";
-import { newRecoveryKey } from "../../src/core/recovery-key";
+import { type Bytes, randomBytes, toBase64 } from "../../src/core/bytes";
+import { newRecoveryKey, readRecoveryKey } from "../../src/core/recovery-key";
 import { SPACE_COLORS, type SpaceChange } from "../../src/core/spaces";
 import { VaultKeeper } from "../../src/keeper/vault-keeper";
 import { CommandError, errorCode } from "../../src/shared/errors";
+import { openBackupFile } from "../../src/vault/backup-file";
+import { backupKeyFrom } from "../../src/vault/encryption";
 import { SafeStorage } from "../../src/vault/safe-storage";
 import { argon2id, newAccount, PASSWORD, QUICK_COST, TestArea } from "../support/vault";
 
@@ -1112,5 +1114,126 @@ describe("without a password", () => {
     expect(await service.state({})).toMatchObject({ vault: "unlocked", hasPassword: true });
     // With a password, a fingerprint is no longer enough.
     expect(await codeOf(service.showSecret({ id, passkeySecret: secret }))).toBe("password-needed");
+  });
+});
+
+describe("backup", () => {
+  const passphrase = "invented backup passphrase";
+  const all = { space: null, passphrase, withRecoveryKey: false };
+
+  test("is made only with proof, and counts only after it was checked", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    const password = PASSWORD;
+    expect(await codeOf(service.makeBackup({ ...all, password }))).toBe("invalid");
+    await extension.add();
+    await extension.add();
+    expect(await codeOf(service.makeBackup(all))).toBe("password-needed");
+    expect(await codeOf(service.makeBackup({ ...all, password: "wrong" }))).toBe("wrong-password");
+    const short = { ...all, passphrase: "short", password };
+    expect(await codeOf(service.makeBackup(short))).toBe("weak-password");
+
+    const { file } = await service.makeBackup({ ...all, password });
+    expect((await service.view({})).backup).toEqual({ missing: 2, checkedAt: null });
+    const answers = JSON.stringify(extension.answers);
+    expect(answers).not.toContain(newAccount("").secret);
+    expect(answers).not.toContain(passphrase);
+
+    const wrong = { file, passphrase: "another passphrase" };
+    expect(await codeOf(service.checkBackup(wrong))).toBe("backup-not-opened");
+    // The passphrase of a file has nothing to do with the vault's password.
+    expect((await service.state({})).waitUntil).toBe(null);
+    expect(await codeOf(service.checkBackup({ file: "{}", passphrase }))).toBe("not-a-backup");
+    expect((await service.view({})).backup.missing).toBe(2);
+
+    expect(await service.checkBackup({ file, passphrase })).toEqual({ matching: 2, total: 2 });
+    const checkedAt = new Date(extension.clock).toISOString();
+    expect((await service.view({})).backup).toEqual({ missing: 0, checkedAt });
+    await service.lock({});
+    expect(await codeOf(service.checkBackup({ file, passphrase }))).toBe("locked");
+    expect(await codeOf(service.makeBackup({ ...all, password }))).toBe("locked");
+    await service.unlock({ password });
+    expect((await service.view({})).backup).toEqual({ missing: 0, checkedAt });
+  });
+
+  test("a new account or other code settings need a new backup", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    const id = await extension.add();
+    const { file } = await service.makeBackup({ ...all, password: PASSWORD });
+    await service.checkBackup({ file, passphrase });
+    await service.editAccount({ id, changes: { pinned: true } });
+    expect((await service.view({})).backup.missing).toBe(0);
+    await service.editAccount({ id, changes: { digits: 6 } });
+    expect((await service.view({})).backup.missing).toBe(1);
+    expect(await service.checkBackup({ file, passphrase })).toEqual({ matching: 0, total: 1 });
+    expect((await service.view({})).backup.missing).toBe(1);
+    await service.editAccount({ id, changes: { digits: 8 } });
+    await extension.add();
+    expect((await service.view({})).backup.missing).toBe(1);
+    expect(await service.checkBackup({ file, passphrase })).toEqual({ matching: 1, total: 2 });
+  });
+
+  test("works for one space, and keeps what counts for the others", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    await service.changeSpaces({
+      change: { kind: "add", name: "Work", color: SPACE_COLORS[1] ?? "" },
+    });
+    const work = (await service.view({})).spaces[1]?.id ?? "";
+    await extension.add();
+    const account = { ...newAccount(work), secret: "MTIz" };
+    await service.addAccount({ account });
+    for (const [space, missing] of [
+      [work, 1],
+      [(await service.view({})).spaces[0]?.id ?? "", 0],
+    ] as const) {
+      const { file } = await service.makeBackup({ ...all, space, password: PASSWORD });
+      expect(await service.checkBackup({ file, passphrase })).toEqual({ matching: 1, total: 1 });
+      expect((await service.view({})).backup.missing).toBe(missing);
+    }
+  });
+
+  test("the recovery key opens the file, and only the present one", async () => {
+    const { service } = extension;
+    const recoveryKey = await newRecoveryKey();
+    await service.setup({ password: PASSWORD });
+    await extension.add();
+    const withKey = { ...all, withRecoveryKey: true, password: PASSWORD };
+    expect((await service.state({})).canKeyOpenBackups).toBe(false);
+    expect(await codeOf(service.makeBackup(withKey))).toBe("wrong-recovery-key");
+    await service.changeLocks({ password: PASSWORD, newRecoveryKey: recoveryKey });
+    expect((await service.state({})).canKeyOpenBackups).toBe(true);
+    // A new password leaves the recovery key and its part for backups as they were.
+    const newPassword = "another invented password";
+    await service.changeLocks({ password: PASSWORD, newPassword });
+    const { file } = await service.makeBackup({ ...withKey, password: newPassword });
+    const open = async (key: string) => {
+      const backupKey = await backupKeyFrom((await readRecoveryKey(key)) as Bytes);
+      return openBackupFile(file, { backupKey }, argon2id);
+    };
+    expect((await open(recoveryKey)).content.accounts).toHaveLength(1);
+    await expect(open(await newRecoveryKey())).rejects.toThrow();
+  });
+
+  test("works without a password, and stays known when a lock is added", async () => {
+    const { service } = extension;
+    await service.setup({ noLocks: true });
+    await extension.add();
+    const { file } = await service.makeBackup(all);
+    await service.checkBackup({ file, passphrase });
+    await service.changeLocks({ newPassword: PASSWORD });
+    expect((await service.view({})).backup.missing).toBe(0);
+  });
+
+  test("a hidden reminder is remembered until a backup was checked", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    await extension.add();
+    await service.hideBackupReminder({ missing: 1 });
+    expect((await service.state({})).reminderHiddenFor).toBe(1);
+    const { file } = await service.makeBackup({ ...all, password: PASSWORD });
+    await service.checkBackup({ file, passphrase });
+    expect((await service.state({})).reminderHiddenFor).toBe(0);
   });
 });

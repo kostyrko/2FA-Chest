@@ -297,6 +297,95 @@ export const text = {
       none: "Tick the accounts that you want to move.",
     },
   },
+  backup: {
+    title: "Back up your accounts",
+    step: (step: number) => `Step ${step} of 3`,
+    intro:
+      "This saves your accounts to an encrypted file. If this computer breaks or 2FA Chest is removed, that file is the only copy of your codes.",
+    noRestoreYet:
+      "This version can save and check a file, but not restore from it yet. Keep another way into each account until it can.",
+    space: "What to back up",
+    withKey: "My recovery key opens this file too",
+    oldKey:
+      "Your recovery key was made before there were backups, so it can't open this file. To change that, first make a new key in Settings.",
+    empty: "You have no accounts yet, so there is nothing to back up.",
+    next: "Continue",
+    toSettings: "Go to Settings",
+    quantum: {
+      title: "Quantum-resistant encryption",
+      text: "The file is locked with AES-256 and your passphrase. Quantum computers mainly threaten another kind of encryption, which this file doesn't use. How safe the file is depends on a passphrase that nobody can guess.",
+    },
+    passphrase: {
+      title: "Choose a passphrase for the file",
+      intro: "It opens the backup on any computer. Don't use the password of your vault.",
+      copy: "Copy",
+      useOwn: "Use my own passphrase",
+      own: "Your passphrase",
+      repeat: "The same passphrase again",
+      show: "Show passphrase",
+      tooEasy: "This passphrase would be too easy to guess. Add a few unusual words.",
+      different: "The two passphrases are not the same.",
+    },
+    save: {
+      title: "Save the file",
+      opens:
+        "Only this passphrase opens the file. We can't show it again, and nobody can reset it.",
+      opensWithKey:
+        "Only this passphrase or your recovery key opens the file. We can't show the passphrase again, and nobody can reset it.",
+      apart: "Write the passphrase down, and keep it away from the file.",
+      stored: "I have stored the passphrase somewhere safe.",
+      save: "Save the file",
+    },
+    check: {
+      title: "Check the file",
+      unchecked: "Not checked yet",
+      intro:
+        "Choose the file that you just saved, and enter its passphrase as you stored it. This shows that both will work when you need them.",
+      introOld: "Choose a backup file and enter its passphrase. We compare it with your vault.",
+      file: "Backup file",
+      passphrase: "Passphrase of the file",
+      show: "Show passphrase",
+      check: "Check",
+      checking: "Checking…",
+      later: "Check later",
+      noFile: "Choose the file first.",
+      noPassphrase: "Enter the passphrase.",
+      problems: {
+        "not-a-backup": "This is not a 2FA Chest backup, or it is badly damaged.",
+        "newer-backup": "This file was made by a newer version of 2FA Chest.",
+        "backup-not-opened":
+          "This file could not be opened. Check the passphrase. If it is right, the file is damaged. Your vault was not changed.",
+      },
+    },
+    result: {
+      good: "Backup checked",
+      different: "This backup differs from your vault",
+      count: (matching: number, total: number) =>
+        total === 1
+          ? matching === 1
+            ? "Your account matches."
+            : "Your account doesn't match."
+          : `${matching} of ${total} accounts match.`,
+      goodText:
+        "Now copy the file to a place outside this computer, such as a USB stick. Keep the passphrase somewhere else.",
+      differentText:
+        "The file opens, but accounts were added, changed or deleted since. Make a new backup, so that nothing is missing.",
+      again: "Make a new backup",
+    },
+    missing: (accounts: number) =>
+      accounts === 1
+        ? "1 account is not in a checked backup."
+        : `${accounts} accounts are not in a checked backup.`,
+    settings: {
+      title: "Backup",
+      never:
+        "You have no checked backup. If this computer breaks or 2FA Chest is removed, your codes are gone.",
+      checked: (when: string) => `You last checked a backup on ${when}.`,
+      make: "Back up",
+      check: "Check a file",
+    },
+    reminder: { make: "Back up", hide: "Hide this reminder" },
+  },
   settings: {
     title: "Settings",
     spaces: "Manage spaces",

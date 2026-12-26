@@ -20,6 +20,7 @@ const PATHS = {
   up: ["M6 15l6-6 6 6"],
   down: ["M6 9l6 6 6-6"],
   back: ["M14 6l-6 6 6 6"],
+  close: ["M7 7l10 10M17 7L7 17"],
 };
 
 const SVG = "http://www.w3.org/2000/svg";

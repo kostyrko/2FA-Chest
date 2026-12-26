@@ -39,6 +39,11 @@ export interface RecoveryLock {
   salt: string;
   nonce: string;
   lockedKey: string;
+  /**
+   * What lets the recovery key open backup files too, encrypted with the vault key. It cannot
+   * open the vault. Missing in vaults from before there were backups.
+   */
+  forBackups?: Encrypted;
 }
 
 /** The same vault key again, locked by a secret that a passkey gives out after a fingerprint. */
@@ -104,8 +109,13 @@ export function isSafeCost({ memoryKiB, passes, lanes }: PasswordCost): boolean 
   return within(memoryKiB, 19 * 1024, 256 * 1024) && within(passes, 2, 10) && within(lanes, 1, 4);
 }
 
-async function encrypt(key: CryptoKey, plain: Bytes, context: Bytes): Promise<Encrypted> {
-  const nonce = randomBytes(NONCE_BYTES);
+/** The nonce is given only where the context has to name it. It must be new and random. */
+export async function encrypt(
+  key: CryptoKey,
+  plain: Bytes,
+  context: Bytes,
+  nonce = randomBytes(NONCE_BYTES),
+): Promise<Encrypted> {
   const data = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv: nonce, additionalData: context },
     key,
@@ -114,7 +124,7 @@ async function encrypt(key: CryptoKey, plain: Bytes, context: Bytes): Promise<En
   return { nonce: toBase64(nonce), data: toBase64(new Uint8Array(data)) };
 }
 
-async function decrypt(key: CryptoKey, sealed: Encrypted, context: Bytes): Promise<Bytes> {
+export async function decrypt(key: CryptoKey, sealed: Encrypted, context: Bytes): Promise<Bytes> {
   const iv = fromBase64(sealed.nonce);
   if (iv.length !== NONCE_BYTES) throw new Error("Unexpected nonce length");
   const plain = await crypto.subtle.decrypt(
@@ -126,7 +136,7 @@ async function decrypt(key: CryptoKey, sealed: Encrypted, context: Bytes): Promi
 }
 
 /** The key can encrypt and decrypt, but the browser will not give its bytes out again. */
-const importKey = (bytes: Bytes) =>
+export const importKey = (bytes: Bytes) =>
   crypto.subtle.importKey("raw", bytes, "AES-GCM", false, ["encrypt", "decrypt"]);
 
 // JSON arrays keep the parts apart, so no two different contexts give the same bytes.
@@ -144,12 +154,13 @@ const lockContext = (cost: PasswordCost, salt: string) =>
   );
 const recoveryContext = (salt: string) =>
   utf8(JSON.stringify(["2fa-chest-recovery-lock", 1, salt]));
+const backupKeyContext = (salt: string) => utf8(JSON.stringify(["2fa-chest-backup-key", 1, salt]));
 const passkeyContext = (salt: string, { credentialId, question }: PasskeyPlace) =>
   utf8(JSON.stringify(["2fa-chest-passkey-lock", 1, salt, credentialId, question]));
 const recordContext = (name: string, version: number) =>
   utf8(JSON.stringify(["2fa-chest-record", 1, name, version]));
 
-async function passwordKey(
+export async function passwordKey(
   password: string,
   salt: Bytes,
   cost: PasswordCost,
@@ -167,10 +178,10 @@ async function passwordKey(
 }
 
 /** Needs no slow calculation, because nobody can try out 160 or more random bits. */
-async function strongLockKey(
+export async function strongLockKey(
   secret: Bytes,
   salt: Bytes,
-  use: "2fa-chest-recovery-lock-1" | "2fa-chest-passkey-lock-1",
+  use: "2fa-chest-recovery-lock-1" | "2fa-chest-passkey-lock-1" | "2fa-chest-backup-lock-1",
 ): Promise<CryptoKey> {
   const material = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
@@ -180,6 +191,14 @@ async function strongLockKey(
     false,
     ["encrypt", "decrypt"],
   );
+}
+
+/** The part of the recovery key's power that opens backup files. It cannot be turned back. */
+export async function backupKeyFrom(recoveryKey: Bytes): Promise<Bytes> {
+  const material = await crypto.subtle.importKey("raw", recoveryKey, "HKDF", false, ["deriveBits"]);
+  const info = utf8("2fa-chest-backup-key-1");
+  const settings = { name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info };
+  return new Uint8Array(await crypto.subtle.deriveBits(settings, material, KEY_BYTES * 8));
 }
 
 interface Locks {
@@ -197,7 +216,9 @@ async function checksum({ lock, open, recovery, passkey }: Locks): Promise<strin
   }
   if (open) parts.push([open.type, open.key]);
   if (recovery) {
-    parts.push([recovery.type, recovery.salt, recovery.nonce, recovery.lockedKey]);
+    const { type, salt, nonce, lockedKey, forBackups } = recovery;
+    const backups = forBackups ? [forBackups.nonce, forBackups.data] : [];
+    parts.push([type, salt, nonce, lockedKey, ...backups]);
   }
   if (passkey) {
     const { credentialId, question } = passkey;
@@ -230,7 +251,10 @@ async function lockWithRecoveryKey(vaultKey: Bytes, recoveryKey: Bytes): Promise
   const salt = toBase64(saltBytes);
   const key = await strongLockKey(recoveryKey, saltBytes, "2fa-chest-recovery-lock-1");
   const { nonce, data } = await encrypt(key, vaultKey, recoveryContext(salt));
-  return { type: "recovery-key", salt, nonce, lockedKey: data };
+  const backupKey = await backupKeyFrom(recoveryKey);
+  const forBackups = await encrypt(await importKey(vaultKey), backupKey, backupKeyContext(salt));
+  backupKey.fill(0);
+  return { type: "recovery-key", salt, nonce, lockedKey: data, forBackups };
 }
 
 async function lockWithPasskey(vaultKey: Bytes, passkey: NewPasskey): Promise<PasskeyLock> {
@@ -445,6 +469,20 @@ export const isOpen = (header: unknown): boolean =>
 /** Only says whether there is one. A damaged header is reported when it is opened. */
 export const hasRecoveryKey = (header: unknown): boolean =>
   (header as VaultHeader | null)?.recovery !== undefined;
+
+export const hasBackupKey = (header: unknown): boolean =>
+  (header as VaultHeader | null)?.recovery?.forBackups !== undefined;
+
+/** Lets a backup file be locked for the recovery key without asking the user for that key. */
+export async function backupKeyOf(value: unknown, vaultKey: CryptoKey): Promise<Bytes> {
+  const { recovery } = await readHeader(value);
+  if (!recovery?.forBackups) throw new WrongRecoveryKeyError("No recovery key for backups");
+  try {
+    return await decrypt(vaultKey, recovery.forBackups, backupKeyContext(recovery.salt));
+  } catch {
+    throw new DamagedDataError("The key for backups is damaged");
+  }
+}
 
 /** Where the passkey is, if one was set up. */
 export function passkeyPlace(header: unknown): PasskeyPlace | null {

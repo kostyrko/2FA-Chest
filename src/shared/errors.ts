@@ -1,4 +1,5 @@
 import { InvalidInputError } from "../core/account";
+import { BackupNotOpenedError, NewerBackupError, NotABackupError } from "../vault/backup-file";
 import {
   DamagedDataError,
   UnsoundLocksError,
@@ -28,6 +29,9 @@ export function errorCode(error: unknown): ErrorCode {
   if (error instanceof WrongPasskeyError) return "wrong-passkey";
   if (error instanceof DamagedDataError) return "damaged";
   if (error instanceof InvalidInputError) return "invalid";
+  if (error instanceof NotABackupError) return "not-a-backup";
+  if (error instanceof NewerBackupError) return "newer-backup";
+  if (error instanceof BackupNotOpenedError) return "backup-not-opened";
   if (error instanceof NotSavedError) {
     // Locking during a save is not a storage problem, and the page should say so.
     return error.cause instanceof CommandError ? error.cause.code : "not-saved";

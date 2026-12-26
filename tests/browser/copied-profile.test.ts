@@ -8,6 +8,7 @@ import { addReader, lock, pretend } from "./passkey";
 /** Everything here is invented, and unusual enough not to appear in Chrome's own files. */
 const PASSWORD = "Quibbling-walrus-orchard-57";
 const NEXT_PASSWORD = "Marzipan-tugboat-lantern-83";
+const PASSPHRASE = "Gazebo-narwhal-trombone-29";
 const SECRET = "KRUGS4ZANFZSAYLOEBUW45TFNZ2GKZBA";
 const COUNTED_SECRET = "MFXG65DIMVZCA2LOOZSW45DFMQQHGZLD";
 const NAMES = {
@@ -133,12 +134,28 @@ test("a copy of Chrome's files reveals no name, secret, password or key", async 
   await click("Change password");
   await expect(page.getByText("Your password was changed.")).toBeVisible();
 
+  await click("Back up");
+  await click("Continue");
+  await page.getByLabel("Your password now").fill(NEXT_PASSWORD);
+  await click("Continue");
+  await click("Use my own passphrase");
+  await page.getByLabel("Your passphrase", { exact: true }).fill(PASSPHRASE);
+  await page.getByLabel("The same passphrase again").fill(PASSPHRASE);
+  await click("Continue");
+  await page.getByLabel("I have stored the passphrase").check();
+  const downloading = page.waitForEvent("download");
+  await click("Save the file");
+  await page.getByLabel("Backup file").setInputFiles(await (await downloading).path());
+  await page.getByLabel("Passphrase of the file").fill(PASSPHRASE);
+  await click("Check");
+  await expect(page.getByText("2 of 2 accounts match.")).toBeVisible();
+
   // Shows that the search does find what lies in Chrome's storage.
   const marker = "Findable-marker-61";
   await page.evaluate((value) => chrome.storage.local.set({ marker: value }), marker);
 
   const wanted = {
-    ...{ ...NAMES, PASSWORD, NEXT_PASSWORD, SECRET, COUNTED_SECRET, recoveryKey },
+    ...{ ...NAMES, PASSWORD, NEXT_PASSWORD, PASSPHRASE, SECRET, COUNTED_SECRET, recoveryKey },
     recoveryKeyWithoutDashes: recoveryKey.replaceAll("-", ""),
     secretBytes: secretBytes(SECRET),
     countedSecretBytes: secretBytes(COUNTED_SECRET),

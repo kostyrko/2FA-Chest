@@ -3,13 +3,13 @@ import { showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
 import { suggestPassphrase } from "./passphrase";
 
-const own = text.password;
-
 export interface PasswordStep {
   /** Shown in the corner of the lid, such as the number of the step. */
   corner: string;
   /** Shown above the choice. */
   intro: () => Node[];
+  /** Other words, for something else than the vault's password. */
+  words?: Partial<typeof text.password>;
   /** `goBack` returns to this choice as it was left. */
   onChosen: (password: string, goBack: () => void) => void;
   /** Left out where going on without a password makes no sense. */
@@ -18,6 +18,7 @@ export interface PasswordStep {
 
 /** Offers a random passphrase, or lets the user type a password that is hard to guess. */
 export function choosePassword(step: PasswordStep, suggestion = suggestPassphrase()): void {
+  const own = { ...text.password, ...step.words };
   const phrase = h("p", { className: "passphrase" }, suggestion);
   const copy = button(
     own.copy,
@@ -64,6 +65,7 @@ export function choosePassword(step: PasswordStep, suggestion = suggestPassphras
 }
 
 function typePassword(step: PasswordStep): void {
+  const own = { ...text.password, ...step.words };
   const first = h("input", { type: "password", autocomplete: "new-password" });
   const second = h("input", { type: "password", autocomplete: "new-password" });
   const password = field(own.own, first);

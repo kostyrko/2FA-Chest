@@ -6,6 +6,7 @@ import {
   InvalidInputError,
   type VaultData,
 } from "../core/account";
+import { backupContent, codeSettings, compareBackup } from "../core/backup";
 import { encodeBase32 } from "../core/base32";
 import { type Bytes, fromBase64 } from "../core/bytes";
 import { hotp, nextCodeAt, totp } from "../core/otp";
@@ -25,8 +26,10 @@ import type {
   StoredRecords,
 } from "../shared/messages";
 import { MIN_PASSWORD_LENGTH } from "../shared/password-rules";
+import { makeBackupFile, openBackupFile } from "../vault/backup-file";
 import {
   type Argon2id,
+  backupKeyOf,
   changeLocks,
   createVaultKey,
   DamagedDataError,
@@ -54,10 +57,17 @@ interface VaultVersion {
   data: VaultData;
 }
 
-/** For each counter-based account, the counter of its next code. */
+/** What must never go back to an earlier state when the user undoes a change. */
 interface Counters {
   format: 1;
+  /** For each counter-based account, the counter of its next code. */
   next: Record<string, number>;
+  /** Missing until a backup file was checked. */
+  backup?: {
+    checkedAt: string;
+    /** For each account in a checked file, the code settings that it has there. */
+    accounts: Record<string, string>;
+  };
 }
 
 const NO_COUNTERS: Counters = { format: 1, next: {} };
@@ -261,7 +271,9 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     );
     // Calculating takes a moment, and the vault may have been locked meanwhile.
     this.#required();
-    return { spaces: data.spaces, accounts };
+    const { checkedAt = null, accounts: saved = {} } = counters.backup ?? {};
+    const missing = data.accounts.filter((each) => saved[each.id] !== codeSettings(each)).length;
+    return { spaces: data.spaces, accounts, backup: { missing, checkedAt } };
   };
 
   addAccount: Handlers<KeeperCommands>["addAccount"] = async (request) => {
@@ -352,6 +364,43 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     if (next === undefined) throw new DamagedDataError("The counter is missing");
     unlocked.pending = { counters: withCounter(unlocked, id, next + 1), codeFor: id };
     return null;
+  };
+
+  makeBackup: Handlers<KeeperCommands>["makeBackup"] = async (request) => {
+    const { header, space, passphrase, withRecoveryKey } = request;
+    this.#use();
+    const { argon2id, cost } = this.#options;
+    await unlockVaultKey(header, openerFrom(request), argon2id);
+    if (typeof passphrase !== "string" || passphrase.length < MIN_PASSWORD_LENGTH) {
+      throw new CommandError("weak-password");
+    }
+    const { key, vault, counters } = this.#required();
+    const content = backupContent(vault.data, counters.next, space);
+    if (Object.values(content.counters).includes(undefined as never)) {
+      throw new DamagedDataError("A counter is missing");
+    }
+    const createdAt = new Date(this.#options.clock()).toISOString();
+    const backupKey = withRecoveryKey ? await backupKeyOf(header, key) : undefined;
+    const backup = { content, createdAt, passphrase, backupKey };
+    const file = await makeBackupFile(backup, argon2id, cost);
+    this.#required();
+    return { file };
+  };
+
+  checkBackup: Handlers<KeeperCommands>["checkBackup"] = async ({ file, passphrase }) => {
+    this.#use();
+    const { content } = await openBackupFile(file, { passphrase }, this.#options.argon2id);
+    if (content.accounts.length === 0) throw new InvalidInputError("The file has no accounts");
+    const unlocked = this.#required();
+    const { vault, counters } = unlocked;
+    const { matching, total } = compareBackup(content, vault.data, counters.next);
+    if (matching.length === total) {
+      const saved = matching.map((account) => [account.id, codeSettings(account)]);
+      const accounts = { ...counters.backup?.accounts, ...Object.fromEntries(saved) };
+      const checkedAt = new Date(this.#options.clock()).toISOString();
+      unlocked.pending = { counters: { ...counters, backup: { checkedAt, accounts } } };
+    }
+    return { matching: matching.length, total };
   };
 
   seal: Handlers<KeeperCommands>["seal"] = async ({ name, version }) => {
