@@ -318,6 +318,26 @@ export class VaultService implements Handlers<PageCommands> {
       return result;
     });
 
+  collect: Handlers<PageCommands>["collect"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      return this.#options.askKeeper("collect", request);
+    });
+
+  importView: Handlers<PageCommands>["importView"] = () =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      return this.#options.askKeeper("importView", {});
+    });
+
+  importAccounts: Handlers<PageCommands>["importAccounts"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const reply = await this.#options.askKeeper("importAccounts", request);
+      await this.#save(["vault", "counters"]);
+      return reply;
+    });
+
   undoList: Handlers<PageCommands>["undoList"] = () =>
     this.#inTurn(async () => {
       await this.#syncKeeper();

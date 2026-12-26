@@ -88,7 +88,7 @@ export function readSetupLink(link: string): Omit<NewAccount, "spaceId"> {
   }
   const pace = type === "hotp" ? readCounter(settings) : readPeriod(settings);
 
-  const [labelIssuer, name] = splitLabel(url.pathname);
+  const [labelIssuer, name] = readLabel(url.pathname);
   return {
     type,
     issuer: settings.get("issuer")?.trim() || labelIssuer,
@@ -133,14 +133,18 @@ function wholeNumber(text: string | undefined, usual: number): number | undefine
   return /^\d{1,9}$/.test(text) ? Number(text) : undefined;
 }
 
-/** A label is "Issuer:name" or only "name". */
-function splitLabel(path: string): [issuer: string, name: string] {
+function readLabel(path: string): [issuer: string, name: string] {
   let label = path.replace(/^\//, "");
   try {
     label = decodeURIComponent(label);
   } catch {
     // Not percent-encoded correctly. It is only a name, so it is kept as it is.
   }
+  return splitLabel(label);
+}
+
+/** A label is "Issuer:name" or only "name". */
+export function splitLabel(label: string): [issuer: string, name: string] {
   const colon = label.indexOf(":");
   if (colon < 0) return ["", label.trim()];
   return [label.slice(0, colon).trim(), label.slice(colon + 1).trim()];

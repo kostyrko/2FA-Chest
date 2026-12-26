@@ -9,6 +9,7 @@ import {
 import { type BackupContent, backupContent, codeSettings, compareBackup } from "../core/backup";
 import { encodeBase32 } from "../core/base32";
 import { type Bytes, fromBase64 } from "../core/bytes";
+import { type ExportPart, readCode } from "../core/google-export";
 import { hotp, nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
 import { lostAccounts, matchAccounts, restore } from "../core/restore";
@@ -21,6 +22,7 @@ import type {
   AccountView,
   ChangeLocksRequest,
   Handlers,
+  ImportView,
   KeeperCommands,
   Proof,
   SealedName,
@@ -81,10 +83,23 @@ interface Contents {
   counters: Counters;
 }
 
+/** What was read from QR codes and links, before the user chooses what to save. */
+interface Collected {
+  /** By their links, so that reading a picture twice changes nothing. */
+  single: Map<string, Draft>;
+  /** The parts of the latest export. */
+  parts: Map<number, ExportPart>;
+}
+type Draft = ExportPart["accounts"][number];
+
+const nothingCollected = (): Collected => ({ single: new Map(), parts: new Map() });
+
 interface Pending {
   vault?: VaultVersion;
   counters?: Counters;
   codeFor?: string;
+  /** The collected accounts are saved, so they can go. */
+  endsImport?: boolean;
   /** Replaces the vault key, together with everything that is encrypted with it. */
   key?: CryptoKey;
 }
@@ -100,6 +115,7 @@ interface Unlocked extends Contents {
   asked: Set<string>;
   /** The backup that the user is looking at, before restoring from it. */
   opened?: { token: string; content: BackupContent };
+  collected: Collected;
 }
 
 export interface KeeperOptions {
@@ -468,6 +484,65 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     return { result, records: isChanged ? ["vault", "counters"] : ["counters"] };
   };
 
+  collect: Handlers<KeeperCommands>["collect"] = async ({ code }) => {
+    const { collected } = this.#use();
+    const read = readCode(code);
+    if ("account" in read) collected.single.set(code.trim(), read.account);
+    else {
+      const [first] = collected.parts.values();
+      const { batch, size, index } = read.part;
+      // A new export takes the place of an older one.
+      if (first && (first.batch !== batch || first.size !== size)) collected.parts.clear();
+      collected.parts.set(index, read.part);
+    }
+    return this.#importView();
+  };
+
+  importView: Handlers<KeeperCommands>["importView"] = async () => this.#importView();
+
+  #importView(): ImportView {
+    const { collected, vault } = this.#required();
+    const accounts = draftsIn(collected).map(({ id, draft }) => {
+      const same = vault.data.accounts.find(({ secret }) => secret === draft.secret);
+      const duplicateOf = same ? { issuer: same.issuer, name: same.name } : null;
+      return { ...summaryOf(draft), id, duplicateOf };
+    });
+    const parts = [...collected.parts.values()];
+    const size = parts[0]?.size ?? 0;
+    const all = Array.from({ length: size }, (_, index) => index);
+    const missing = all.filter((index) => !collected.parts.has(index)).map((index) => index + 1);
+    const refused = parts.flatMap((part) => part.refused);
+    return { accounts, refused, parts: size > 0 ? { size, missing } : null };
+  }
+
+  importAccounts: Handlers<KeeperCommands>["importAccounts"] = async ({ space, ids }) => {
+    const unlocked = this.#use();
+    const { data } = unlocked.vault;
+    const chosen = draftsIn(unlocked.collected).filter(({ id }) => ids.includes(id));
+    if (chosen.length === 0) throw new InvalidInputError("Nothing was chosen");
+    const next = { ...unlocked.counters.next };
+    const highest = Math.max(0, ...data.accounts.map(({ order }) => order));
+    const createdAt = new Date(this.#options.clock()).toISOString();
+    const added = chosen.map(({ draft }, index): Account => {
+      const { counter, ...account } = checkNewAccount({ ...draft, spaceId: space });
+      checkSpace(data, account);
+      const id = crypto.randomUUID();
+      if (counter !== undefined) next[id] = counter;
+      // The newest account stands first, so the first of these gets the highest number.
+      const order = highest + chosen.length - index;
+      return { ...account, id, sites: [], pinned: false, order, createdAt };
+    });
+    unlocked.pending = {
+      vault: this.#version("import", String(added.length), {
+        ...data,
+        accounts: [...data.accounts, ...added],
+      }),
+      counters: { ...unlocked.counters, next },
+      endsImport: true,
+    };
+    return { added: added.length };
+  };
+
   undoList: Handlers<KeeperCommands>["undoList"] = async ({ copies }) => {
     const { key, vault, versions } = this.#required();
     const read = async (copy: StoredRecord) => {
@@ -557,6 +632,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     if (codeFor !== undefined && contents.counters.next[codeFor] === counters?.next[codeFor]) {
       unlocked.asked.add(codeFor);
     }
+    if (unlocked.pending.endsImport) unlocked.collected = nothingCollected();
     unlocked.pending = {};
     // What the page says about an opened backup may no longer be true.
     delete unlocked.opened;
@@ -571,6 +647,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       usedAt: this.#now(),
       ...contents,
       pending: {},
+      collected: nothingCollected(),
       asked: new Set(),
     };
     this.#use();
@@ -720,7 +797,31 @@ async function recoveryKeyFrom(text: string): Promise<Bytes> {
   return key;
 }
 
-const summaryOf = ({ issuer, name, hash, digits, periodSeconds }: Account): AccountSummary => ({
+/** The parts of an export in their right order, also if they were read in another one. */
+function draftsIn({ single, parts }: Collected): { id: string; draft: Draft }[] {
+  const inOrder = [...parts.values()].toSorted((a, b) => a.index - b.index);
+  // The ids stay the same when more is added, and say nothing about the accounts.
+  const drafts = [
+    ...inOrder.flatMap(({ batch, index, accounts }) =>
+      accounts.map((draft, place) => ({ id: `${batch}/${index}/${place}`, draft })),
+    ),
+    ...[...single.values()].map((draft, place) => ({ id: `single/${place}`, draft })),
+  ];
+  // An export may have accounts without any name, and those would be impossible to find.
+  return drafts.map(({ id, draft }, index) =>
+    accountLabel(draft) === ""
+      ? { id, draft: { ...draft, name: `Imported ${index + 1}` } }
+      : { id, draft },
+  );
+}
+
+const summaryOf = ({
+  issuer,
+  name,
+  hash,
+  digits,
+  periodSeconds,
+}: Account | Draft): AccountSummary => ({
   ...{ issuer, name, hash, digits },
   ...(periodSeconds === undefined ? {} : { periodSeconds }),
 });

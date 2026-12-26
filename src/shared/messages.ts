@@ -1,4 +1,5 @@
 import type { AccountChanges, NewAccount, Space } from "../core/account";
+import type { ExportPart } from "../core/google-export";
 import type { OtpDigits, OtpHash, OtpType } from "../core/otp";
 import type { RestoreChoice } from "../core/restore";
 import type { SpaceChange } from "../core/spaces";
@@ -198,6 +199,7 @@ export type VaultAction =
   | "order-space"
   | "delete-space"
   | "restore"
+  | "import"
   | "undo";
 
 export interface UndoView {
@@ -214,6 +216,18 @@ export interface UndoView {
   }[];
   /** Accounts that are only in earlier versions. */
   deleted: { id: string; issuer: string; name: string }[];
+}
+
+export interface ImportView {
+  /** What was collected so far, from all pictures and links. */
+  accounts: (AccountSummary & {
+    id: string;
+    /** An account in the vault with the same secret. */
+    duplicateOf: { issuer: string; name: string } | null;
+  })[];
+  refused: ExportPart["refused"];
+  /** The QR codes of an export that are still missing, counted from 1. */
+  parts: { size: number; missing: number[] } | null;
 }
 
 /** Commands from the extension's pages to the service worker, each with its answer. */
@@ -254,6 +268,11 @@ export interface PageCommands {
   openBackup: { request: OpenFileRequest; reply: RestorePreview };
   /** Answers `not-found` if the vault was locked since the file was opened. */
   restore: { request: RestoreChoice & { token: string }; reply: RestoreResult };
+  /** Collects the accounts of one QR code or link. They are kept only until the next lock. */
+  collect: { request: { code: string }; reply: ImportView };
+  importView: { request: object; reply: ImportView };
+  /** Saves the collected accounts with these ids in one step, which can be undone. */
+  importAccounts: { request: { space: string; ids: string[] }; reply: { added: number } };
   undoList: { request: object; reply: UndoView };
   /** Answers `not-found` if the vault was changed since the list was made. */
   undo: { request: { version: number; before: number }; reply: null };
@@ -333,6 +352,9 @@ export interface KeeperCommands {
     /** `records` are the ones to save. */
     reply: { result: RestoreResult; records: SealedName[] };
   };
+  collect: { request: { code: string }; reply: ImportView };
+  importView: { request: object; reply: ImportView };
+  importAccounts: { request: { space: string; ids: string[] }; reply: { added: number } };
   /** `copies` are the undo copies, newest first. */
   undoList: { request: { copies: StoredRecord[] }; reply: UndoView };
   undo: { request: { copy: StoredRecord }; reply: null };

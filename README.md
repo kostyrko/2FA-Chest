@@ -18,24 +18,25 @@ The browser tests need Chromium once: `npx playwright install chromium`.
 
 To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpacked" and pick `dist`.
 
-| Folder           | Holds                                               |
-| ---------------- | --------------------------------------------------- |
-| `src/background` | Service worker: storage, filling                    |
-| `src/keeper`     | Hidden page that holds the vault key while unlocked |
-| `src/popup`      | The popup                                           |
-| `src/setup`      | First-time setup                                    |
-| `src/recovery`   | Getting back in with the recovery key               |
-| `src/unlock`     | The small window that asks for a passkey            |
-| `src/locks`      | Choosing a password, showing a recovery key         |
-| `src/backup`     | Backup files: saving, checking, restoring           |
-| `src/undo`       | Earlier versions, and going back to them            |
-| `src/account`    | The page to edit or delete an account               |
-| `src/core`       | Codes and setup links, without the browser          |
-| `src/vault`      | Encryption and safe saving                          |
-| `tests`          | Unit tests and browser tests                        |
-| `trials`         | Experiments that answer one technical question each |
-| `docs`           | The format of a backup file                         |
-| `docs/decisions` | Technical decisions and their reasons               |
+| Folder           | Holds                                                |
+| ---------------- | ---------------------------------------------------- |
+| `src/background` | Service worker: storage, filling                     |
+| `src/keeper`     | Hidden page that holds the vault key while unlocked  |
+| `src/popup`      | The popup                                            |
+| `src/setup`      | First-time setup                                     |
+| `src/recovery`   | Getting back in with the recovery key                |
+| `src/unlock`     | The small window that asks for a passkey             |
+| `src/locks`      | Choosing a password, showing a recovery key          |
+| `src/backup`     | Backup files: saving, checking, restoring            |
+| `src/undo`       | Earlier versions, and going back to them             |
+| `src/import`     | Accounts from pictures and from Google Authenticator |
+| `src/account`    | The page to edit or delete an account                |
+| `src/core`       | Codes and setup links, without the browser           |
+| `src/vault`      | Encryption and safe saving                           |
+| `tests`          | Unit tests and browser tests                         |
+| `trials`         | Experiments that answer one technical question each  |
+| `docs`           | The format of a backup file                          |
+| `docs/decisions` | Technical decisions and their reasons                |
 
 ## Security
 

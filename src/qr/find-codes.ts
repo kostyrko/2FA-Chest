@@ -25,8 +25,8 @@ export function findCodes({ width, height, data }: Image): string[] {
       });
       found.add(content);
     } catch (error) {
-      // Wrong use of the library, not a missing code.
-      if (error instanceof TypeError) throw error;
+      // Wrong use of the library or too large a picture, not a missing code.
+      if (error instanceof TypeError || error instanceof RangeError) throw error;
       // The library reports “nothing there” and “there, but unreadable” in the same way.
       break;
     }

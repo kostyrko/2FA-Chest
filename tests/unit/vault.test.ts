@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { DeviceSettings } from "../../src/background/device-settings";
 import { type AskKeeper, VaultService, waitAfter } from "../../src/background/vault-service";
-import { type Bytes, randomBytes, toBase64 } from "../../src/core/bytes";
+import { type Bytes, randomBytes, toBase64, utf8 } from "../../src/core/bytes";
 import { newRecoveryKey, readRecoveryKey } from "../../src/core/recovery-key";
 import { SPACE_COLORS, type SpaceChange } from "../../src/core/spaces";
 import { VaultKeeper } from "../../src/keeper/vault-keeper";
@@ -9,6 +9,7 @@ import { CommandError, errorCode } from "../../src/shared/errors";
 import { openBackupFile } from "../../src/vault/backup-file";
 import { backupKeyFrom } from "../../src/vault/encryption";
 import { SafeStorage } from "../../src/vault/safe-storage";
+import { exportLink } from "../support/export";
 import { argon2id, newAccount, PASSWORD, QUICK_COST, TestArea } from "../support/vault";
 
 const MINUTE = 60_000;
@@ -1423,5 +1424,75 @@ describe("undo", () => {
     await service.removeForGood({ id });
     expect((await service.undoList({})).deleted).toEqual([]);
     expect(version).toBeGreaterThan(0);
+  });
+});
+
+describe("import", () => {
+  const part = (name: string, index: number, batch = 1) =>
+    exportLink([{ secret: `secret of ${name}`, name }], { size: 3, index, batch });
+
+  test("takes the parts of an export in any order, and saves them in one step", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    expect(await service.importView({})).toEqual({ accounts: [], refused: [], parts: null });
+    await service.collect({ code: part("third", 2) });
+    await service.collect({ code: part("first", 0) });
+    const partly = await service.collect({ code: part("first", 0) });
+    expect(partly.parts).toEqual({ size: 3, missing: [2] });
+    const { accounts, parts } = await service.collect({ code: part("second", 1) });
+    expect(parts).toEqual({ size: 3, missing: [] });
+    expect(accounts.map(({ name }) => name)).toEqual(["first", "second", "third"]);
+    expect((await service.view({})).accounts).toEqual([]);
+    expect(JSON.stringify(extension.answers)).not.toContain(toBase64(utf8("secret of first")));
+
+    const { spaces } = await service.view({});
+    const space = spaces[0]?.id ?? "";
+    const ids = accounts.filter(({ name }) => name !== "second").map(({ id }) => id);
+    expect(await codeOf(service.importAccounts({ space: "none", ids }))).toBe("invalid");
+    expect(await codeOf(service.importAccounts({ space, ids: [] }))).toBe("invalid");
+    expect(await service.importAccounts({ space, ids })).toEqual({ added: 2 });
+    const { accounts: added, backup } = await service.view({});
+    expect(added.map(({ name }) => name)).toEqual(["first", "third"]);
+    expect(backup.missing).toBe(2);
+    expect((await service.importView({})).accounts).toEqual([]);
+
+    const { version, changes } = await service.undoList({});
+    expect(changes[0]).toMatchObject({ action: "import", subject: "2" });
+    await service.undo({ version, before: changes[0]?.before ?? 0 });
+    expect((await service.view({})).accounts).toEqual([]);
+  });
+
+  test("another export takes the place of the first, and links are kept beside it", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    await service.collect({ code: part("old", 0) });
+    await service.collect({ code: "otpauth://totp/Single:me?secret=GEZDGNBV" });
+    const { accounts, parts } = await service.collect({ code: part("new", 1, 2) });
+    expect(accounts.map(({ name }) => name)).toEqual(["new", "me"]);
+    expect(parts?.missing).toEqual([1, 3]);
+    expect(await codeOf(service.collect({ code: "https://example.org" }))).not.toBe("no error");
+    await service.lock({});
+    await service.unlock({ password: PASSWORD });
+    expect((await service.importView({})).accounts).toEqual([]);
+  });
+
+  test("names duplicates, keeps counters, and gives nameless accounts a name", async () => {
+    const { service } = extension;
+    await service.setup({ password: PASSWORD });
+    await extension.add();
+    const code = exportLink([
+      { secret: "12345678901234567890", name: "same" },
+      { secret: "12345678901234567891", name: "", type: 1, counter: 4 },
+    ]);
+    const { accounts } = await service.collect({ code });
+    expect(accounts).toMatchObject([
+      { name: "same", duplicateOf: { issuer: "Zebra Bank", name: "tester-one" } },
+      { name: "Imported 2", duplicateOf: null },
+    ]);
+    const space = (await service.view({})).spaces[0]?.id ?? "";
+    await service.importAccounts({ space, ids: [accounts[1]?.id ?? ""] });
+    const id = (await service.view({})).accounts[0]?.id ?? "";
+    const { link } = await service.showSecret({ id, password: PASSWORD });
+    expect(link).toContain("counter=4");
   });
 });
