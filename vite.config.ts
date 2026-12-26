@@ -24,6 +24,7 @@ export default defineConfig({
         recovery: src("recovery/recovery.html"),
         settings: src("settings/settings.html"),
         spaces: src("spaces/spaces.html"),
+        unlock: src("unlock/unlock.html"),
         setup: src("setup/setup.html"),
         keeper: src("keeper/keeper.html"),
         background: src("background/index.ts"),

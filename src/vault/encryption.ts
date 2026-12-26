@@ -41,12 +41,29 @@ export interface RecoveryLock {
   lockedKey: string;
 }
 
+/** The same vault key again, locked by a secret that a passkey gives out after a fingerprint. */
+export interface PasskeyLock extends PasskeyPlace {
+  type: "passkey-prf";
+  salt: string;
+  nonce: string;
+  lockedKey: string;
+}
+
+/** What a page needs to ask the passkey for its secret. Not secret itself. Both are base64. */
+export interface PasskeyPlace {
+  credentialId: string;
+  /** Sent to the passkey, which answers it with the same secret every time. */
+  question: string;
+}
+
 export interface VaultHeader {
   format: "2fa-chest-vault";
   version: 1;
   lock: PasswordLock;
   /** Missing if the user chose to have no recovery key. */
   recovery?: RecoveryLock;
+  /** Missing unless the user turned it on. */
+  passkey?: PasskeyLock;
   /** Tells a damaged header from a wrong password. It protects nothing. */
   checksum: string;
 }
@@ -59,6 +76,11 @@ export class WrongPasswordError extends Error {
 /** The recovery key is not the one for this vault. */
 export class WrongRecoveryKeyError extends Error {
   override name = "WrongRecoveryKeyError";
+}
+
+/** The passkey is not the one for this vault. */
+export class WrongPasskeyError extends Error {
+  override name = "WrongPasskeyError";
 }
 
 /** Stored data was changed or cut short, so it must not be used or replaced. */
@@ -113,6 +135,8 @@ const lockContext = (cost: PasswordCost, salt: string) =>
   );
 const recoveryContext = (salt: string) =>
   utf8(JSON.stringify(["2fa-chest-recovery-lock", 1, salt]));
+const passkeyContext = (salt: string, { credentialId, question }: PasskeyPlace) =>
+  utf8(JSON.stringify(["2fa-chest-passkey-lock", 1, salt, credentialId, question]));
 const recordContext = (name: string, version: number) =>
   utf8(JSON.stringify(["2fa-chest-record", 1, name, version]));
 
@@ -133,11 +157,15 @@ async function passwordKey(
   }
 }
 
-/** Needs no slow calculation, because nobody can try out 160 random bits. */
-async function recoveryLockKey(recoveryKey: Bytes, salt: Bytes): Promise<CryptoKey> {
-  const material = await crypto.subtle.importKey("raw", recoveryKey, "HKDF", false, ["deriveKey"]);
+/** Needs no slow calculation, because nobody can try out 160 or more random bits. */
+async function strongLockKey(
+  secret: Bytes,
+  salt: Bytes,
+  use: "2fa-chest-recovery-lock-1" | "2fa-chest-passkey-lock-1",
+): Promise<CryptoKey> {
+  const material = await crypto.subtle.importKey("raw", secret, "HKDF", false, ["deriveKey"]);
   return crypto.subtle.deriveKey(
-    { name: "HKDF", hash: "SHA-256", salt, info: utf8("2fa-chest-recovery-lock-1") },
+    { name: "HKDF", hash: "SHA-256", salt, info: utf8(use) },
     material,
     { name: "AES-GCM", length: 256 },
     false,
@@ -145,11 +173,24 @@ async function recoveryLockKey(recoveryKey: Bytes, salt: Bytes): Promise<CryptoK
   );
 }
 
-async function checksum(lock: PasswordLock, recovery?: RecoveryLock): Promise<string> {
+interface Locks {
+  lock: PasswordLock;
+  recovery?: RecoveryLock | undefined;
+  passkey?: PasskeyLock | undefined;
+}
+
+async function checksum({ lock, recovery, passkey }: Locks): Promise<string> {
   const { type, memoryKiB, passes, lanes, salt, nonce, lockedKey } = lock;
   const parts: unknown[] = [type, memoryKiB, passes, lanes, salt, nonce, lockedKey];
   if (recovery) {
     parts.push([recovery.type, recovery.salt, recovery.nonce, recovery.lockedKey]);
+  }
+  if (passkey) {
+    const { credentialId, question } = passkey;
+    parts.push([
+      ...[passkey.type, credentialId, question],
+      ...[passkey.salt, passkey.nonce, passkey.lockedKey],
+    ]);
   }
   const text = JSON.stringify(parts);
   return toBase64(new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(text))));
@@ -173,18 +214,29 @@ async function lockWithPassword(
 async function lockWithRecoveryKey(vaultKey: Bytes, recoveryKey: Bytes): Promise<RecoveryLock> {
   const saltBytes = randomBytes(SALT_BYTES);
   const salt = toBase64(saltBytes);
-  const key = await recoveryLockKey(recoveryKey, saltBytes);
+  const key = await strongLockKey(recoveryKey, saltBytes, "2fa-chest-recovery-lock-1");
   const { nonce, data } = await encrypt(key, vaultKey, recoveryContext(salt));
   return { type: "recovery-key", salt, nonce, lockedKey: data };
 }
 
-async function makeHeader(lock: PasswordLock, recovery?: RecoveryLock): Promise<VaultHeader> {
+async function lockWithPasskey(vaultKey: Bytes, passkey: NewPasskey): Promise<PasskeyLock> {
+  const { credentialId, question, secret } = passkey;
+  if (secret.length !== PASSKEY_SECRET_BYTES) throw new RangeError("Unexpected secret length");
+  const saltBytes = randomBytes(SALT_BYTES);
+  const salt = toBase64(saltBytes);
+  const key = await strongLockKey(secret, saltBytes, "2fa-chest-passkey-lock-1");
+  const { nonce, data } = await encrypt(key, vaultKey, passkeyContext(salt, passkey));
+  return { type: "passkey-prf", credentialId, question, salt, nonce, lockedKey: data };
+}
+
+async function makeHeader({ lock, recovery, passkey }: Locks): Promise<VaultHeader> {
   return {
     format: "2fa-chest-vault",
     version: 1,
     lock,
     ...(recovery ? { recovery } : {}),
-    checksum: await checksum(lock, recovery),
+    ...(passkey ? { passkey } : {}),
+    checksum: await checksum({ lock, recovery, passkey }),
   };
 }
 
@@ -196,7 +248,8 @@ async function readHeader(value: unknown): Promise<VaultHeader> {
     header.version !== 1 ||
     lock?.type !== "argon2id" ||
     (header.recovery && header.recovery.type !== "recovery-key") ||
-    header.checksum !== (await checksum(lock, header.recovery)) ||
+    (header.passkey && header.passkey.type !== "passkey-prf") ||
+    header.checksum !== (await checksum(header)) ||
     !isSafeCost(lock)
   ) {
     throw new DamagedDataError("The vault's header is damaged or of an unknown kind");
@@ -204,8 +257,15 @@ async function readHeader(value: unknown): Promise<VaultHeader> {
   return header;
 }
 
-/** What opens the vault: the password, or the recovery key if there is one. */
-export type Opener = { password: string } | { recoveryKey: Bytes };
+const PASSKEY_SECRET_BYTES = 32;
+
+/** A passkey that was just made, with the secret that it gave for the question. */
+export interface NewPasskey extends PasskeyPlace {
+  secret: Bytes;
+}
+
+/** What opens the vault: the password, or one of the others if they were set up. */
+export type Opener = { password: string } | { recoveryKey: Bytes } | { passkeySecret: Bytes };
 
 /** Callers must overwrite the returned bytes as soon as they have used them. */
 async function openVaultKey(
@@ -223,9 +283,25 @@ async function openVaultKey(
       throw new WrongPasswordError("The password does not open this vault");
     }
   }
+  if ("passkeySecret" in opener) {
+    const { passkey } = header;
+    if (!passkey) throw new WrongPasskeyError("This vault has no passkey");
+    const { salt, nonce, lockedKey } = passkey;
+    const secret = opener.passkeySecret;
+    const key = await strongLockKey(secret, fromBase64(salt), "2fa-chest-passkey-lock-1");
+    try {
+      return await decrypt(key, { nonce, data: lockedKey }, passkeyContext(salt, passkey));
+    } catch {
+      throw new WrongPasskeyError("The passkey does not open this vault");
+    }
+  }
   const { recovery } = header;
   if (!recovery) throw new WrongRecoveryKeyError("This vault has no recovery key");
-  const key = await recoveryLockKey(opener.recoveryKey, fromBase64(recovery.salt));
+  const key = await strongLockKey(
+    opener.recoveryKey,
+    fromBase64(recovery.salt),
+    "2fa-chest-recovery-lock-1",
+  );
   try {
     const sealed = { nonce: recovery.nonce, data: recovery.lockedKey };
     return await decrypt(key, sealed, recoveryContext(recovery.salt));
@@ -245,7 +321,7 @@ export async function createVaultKey(
   try {
     const lock = await lockWithPassword(bytes, password, cost, argon2id);
     const recovery = recoveryKey && (await lockWithRecoveryKey(bytes, recoveryKey));
-    return { header: await makeHeader(lock, recovery), key: await importKey(bytes) };
+    return { header: await makeHeader({ lock, recovery }), key: await importKey(bytes) };
   } finally {
     bytes.fill(0);
   }
@@ -268,6 +344,8 @@ export interface NewLocks {
   password?: string;
   /** `null` leaves the vault without a recovery key. */
   recoveryKey?: Bytes | null;
+  /** `null` turns unlocking with a passkey off. */
+  passkey?: NewPasskey | null;
 }
 
 /**
@@ -277,7 +355,7 @@ export interface NewLocks {
 export async function changeLocks(
   value: unknown,
   opener: Opener,
-  { password, recoveryKey }: NewLocks,
+  { password, recoveryKey, passkey: newPasskey }: NewLocks,
   argon2id: Argon2id,
 ): Promise<{ header: VaultHeader; key: CryptoKey }> {
   const before = await readHeader(value);
@@ -293,7 +371,14 @@ export async function changeLocks(
         : recoveryKey === null
           ? undefined
           : await lockWithRecoveryKey(bytes, recoveryKey);
-    return { header: await makeHeader(lock, recovery), key: await importKey(bytes) };
+    const passkey =
+      newPasskey === undefined
+        ? before.passkey
+        : newPasskey === null
+          ? undefined
+          : await lockWithPasskey(bytes, newPasskey);
+    const header = await makeHeader({ lock, recovery, passkey });
+    return { header, key: await importKey(bytes) };
   } finally {
     bytes.fill(0);
   }
@@ -302,6 +387,13 @@ export async function changeLocks(
 /** Only says whether there is one. A damaged header is reported when it is opened. */
 export const hasRecoveryKey = (header: unknown): boolean =>
   (header as VaultHeader | null)?.recovery !== undefined;
+
+/** Where the passkey is, if one was set up. */
+export function passkeyPlace(header: unknown): PasskeyPlace | null {
+  const passkey = (header as VaultHeader | null)?.passkey;
+  if (!passkey) return null;
+  return { credentialId: passkey.credentialId, question: passkey.question };
+}
 
 /** The name and version are bound to the data, so one record cannot stand in for another. */
 export function encryptRecord(

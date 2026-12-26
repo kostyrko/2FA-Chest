@@ -1,7 +1,7 @@
 import { argon2id as nobleArgon2id } from "@noble/hashes/argon2.js";
 import { bytesToHex } from "@noble/hashes/utils.js";
 import { expect, test } from "vitest";
-import { randomBytes } from "../../src/core/bytes";
+import { randomBytes, toBase64 } from "../../src/core/bytes";
 import { RECOVERY_KEY_BYTES } from "../../src/core/recovery-key";
 import {
   changeLocks,
@@ -11,7 +11,9 @@ import {
   encryptRecord,
   hasRecoveryKey,
   isSafeCost,
+  passkeyPlace,
   unlockVaultKey,
+  WrongPasskeyError,
   WrongPasswordError,
   WrongRecoveryKeyError,
 } from "../../src/vault/encryption";
@@ -166,6 +168,49 @@ test("a damaged or removed recovery lock is noticed", async () => {
   const lockedKey = altered(recovery?.lockedKey ?? "");
   for (const each of [without, { ...header, recovery: { ...recovery, lockedKey } }]) {
     await expect(unlockVaultKey(each, { recoveryKey }, argon2id)).rejects.toThrow(DamagedDataError);
+    await expect(unlockVaultKey(each, { password }, argon2id)).rejects.toThrow(DamagedDataError);
+  }
+});
+
+const newPasskey = () => ({
+  credentialId: toBase64(randomBytes(20)),
+  question: toBase64(randomBytes(32)),
+  secret: randomBytes(32),
+});
+
+test("a passkey opens the same vault, beside the password and the recovery key", async () => {
+  const recoveryKey = randomBytes(RECOVERY_KEY_BYTES);
+  const { header, key } = await createVaultKey(password, argon2id, cost, recoveryKey);
+  const sealed = await encryptRecord(key, "vault", 1, content);
+  expect(passkeyPlace(header)).toBeNull();
+  const passkey = newPasskey();
+  const { credentialId, question, secret } = passkey;
+  const on = await changeLocks(header, { password }, { passkey }, argon2id);
+  expect(passkeyPlace(on.header)).toEqual({ credentialId, question });
+  expect(JSON.stringify(on.header)).not.toContain(toBase64(secret));
+
+  const next = "another password";
+  const changed = await changeLocks(on.header, { recoveryKey }, { password: next }, argon2id);
+  for (const opener of [{ passkeySecret: secret }, { password: next }, { recoveryKey }]) {
+    const reopened = await unlockVaultKey(changed.header, opener, argon2id);
+    expect(await decryptRecord(reopened, "vault", 1, sealed)).toEqual(content);
+  }
+  const wrong = { passkeySecret: randomBytes(32) };
+  await expect(unlockVaultKey(on.header, wrong, argon2id)).rejects.toThrow(WrongPasskeyError);
+
+  const off = await changeLocks(on.header, { password }, { passkey: null }, argon2id);
+  expect(passkeyPlace(off.header)).toBeNull();
+  await expect(unlockVaultKey(off.header, { passkeySecret: secret }, argon2id)).rejects.toThrow(
+    WrongPasskeyError,
+  );
+});
+
+test("a damaged or removed passkey lock is noticed", async () => {
+  const { header } = await createVaultKey(password, argon2id, cost);
+  const added = await changeLocks(header, { password }, { passkey: newPasskey() }, argon2id);
+  const { passkey, ...without } = added.header;
+  const question = altered(passkey?.question ?? "");
+  for (const each of [without, { ...added.header, passkey: { ...passkey, question } }]) {
     await expect(unlockVaultKey(each, { password }, argon2id)).rejects.toThrow(DamagedDataError);
   }
 });

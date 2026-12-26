@@ -3,6 +3,7 @@ import type { StorageArea } from "../vault/safe-storage";
 
 const DEFAULT_AUTO_LOCK = 5;
 const KEY = "device";
+const PASSWORD_DUE = 14 * 24 * 60 * 60_000;
 
 export interface Attempts {
   wrong: number;
@@ -14,6 +15,7 @@ interface Stored {
   autoLockMinutes?: unknown;
   attempts?: Partial<Attempts>;
   lastSpace?: unknown;
+  passwordUsedAt?: unknown;
 }
 
 /**
@@ -45,6 +47,17 @@ export class DeviceSettings {
 
   async setAttempts(attempts: Attempts): Promise<void> {
     await this.#area.set({ [KEY]: { ...(await this.#read()), attempts } });
+  }
+
+  /** Whether the password was not given for two weeks, or the clock makes no sense. */
+  async isPasswordDue(): Promise<boolean> {
+    const { passwordUsedAt } = await this.#read();
+    const age = typeof passwordUsedAt === "number" ? Date.now() - passwordUsedAt : Number.NaN;
+    return !(age >= 0 && age < PASSWORD_DUE);
+  }
+
+  async setPasswordUsed(): Promise<void> {
+    await this.#area.set({ [KEY]: { ...(await this.#read()), passwordUsedAt: Date.now() } });
   }
 
   /** Null means all spaces. */

@@ -305,6 +305,45 @@ export const text = {
     interrupted:
       "2FA Chest was locked before you finished, so nothing was changed. If you wrote down a new recovery key, destroy it, because it doesn't work.",
   },
+  passkey: {
+    touchId: "Touch ID",
+    windowsHello: "Windows Hello",
+    other: "your passkey",
+    /** The name of the passkey in the system's list of passwords. */
+    accountName: "2FA Chest vault",
+    pageTitle: "Unlock 2FA Chest",
+    unlockWith: (name: string) => `Unlock with ${name}`,
+    waiting: "Waiting for your computer…",
+    notDone: "That didn't unlock it. You can try again or use your password.",
+    due: "Please use your password this time. We ask every two weeks, so you don't forget it.",
+    unlockedTitle: "Unlocked",
+    unlocked: "Open 2FA Chest from the toolbar. This window closes by itself.",
+    beta: "Beta: we have not tested this on Windows. Please report problems.",
+    about: (name: string) =>
+      `Unlock with ${name} instead of typing your password. Your password always keeps working.`,
+    isOn: (name: string) => `You can unlock with ${name}. Your password works too.`,
+    turnOn: (name: string) => `Turn on ${name}`,
+    turnOff: "Turn it off",
+    make: {
+      title: "Make a passkey",
+      steps:
+        "Your computer now asks two or three times: first to save a passkey for 2FA Chest, and then to use it, so that we know it works.",
+      synced:
+        "The passkey may be copied to your other devices through your Apple, Google or Microsoft account. Someone who gets into that account and also has a copy of your vault could open it.",
+      start: "Make the passkey",
+      again: "Try again",
+    },
+    problems: {
+      "not-done": "No passkey was made or used. Nothing was changed.",
+      "no-secret":
+        "This passkey can't open your vault. Try again and save it in another place, such as iCloud Keychain or Google Password Manager. You can delete the one you just made in your passwords.",
+    },
+    on: (name: string) => `You can now unlock with ${name}.`,
+    offTitle: (name: string) => `Turn off ${name}`,
+    offText:
+      "From then on, only your password opens the vault. The passkey itself stays on your computer. You can delete it where your passwords are saved, under “2FA Chest”.",
+    offDone: "Only your password unlocks 2FA Chest now.",
+  },
   damaged: {
     title: "Your vault could not be read",
     text: "Nothing was changed or deleted. Don't remove 2FA Chest from Chrome, because that would delete the stored data.",
