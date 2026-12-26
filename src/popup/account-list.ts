@@ -229,6 +229,8 @@ export async function accountList(
   const page = h(
     "div",
     { className: "screen" },
+    // The name or the spaces on the lid say the same to those who see them.
+    h("h1", { className: "only-heard" }, text.appName),
     lid,
     ...(view.accounts.length > 0
       ? [h("div", { className: "search" }, icon("search"), search)]
@@ -602,14 +604,16 @@ function codeOf(first: AccountView, className: string) {
   const element = h("span", { className });
   // Eight digits need a smaller size to fit on the lid.
   element.classList.toggle("long", first.digits === 8);
-  element.setAttribute("role", "img");
   const update = (fresh: AccountView | undefined) => {
     if (!fresh) return;
     account = fresh;
     const { code } = account;
     element.textContent = code === "" ? "" : groupDigits(code);
     // Read digit by digit, not as one large number.
-    element.setAttribute("aria-label", [...code].join(" "));
+    if (code !== "") {
+      element.setAttribute("role", "img");
+      element.setAttribute("aria-label", [...code].join(" "));
+    }
   };
   update(first);
   const ring = timeRing();

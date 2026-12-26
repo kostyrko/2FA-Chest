@@ -35,13 +35,13 @@ test("undo a deletion at once, go back later, and remove an account for good", a
   await expect(rows.first()).toContainText("Deleted Zebra Bank, tester-one");
   await expect(rows.nth(1)).toContainText("Went back to");
   await page
-    .getByRole("button", { name: "Go back to before: Deleted Zebra Bank, tester-one" })
+    .getByRole("button", { name: "Go back to before this: Deleted Zebra Bank, tester-one" })
     .first()
     .click();
   await expect(page.getByText("Your vault is as it was before.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Deleted accounts" })).toBeHidden();
   await page
-    .getByRole("button", { name: /^Go back to before: Went back to/ })
+    .getByRole("button", { name: /^Go back to before this: Went back to/ })
     .first()
     .click();
   await expect(page.getByRole("heading", { name: "Deleted accounts" })).toBeVisible();
