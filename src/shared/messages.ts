@@ -354,7 +354,7 @@ export interface CaseView {
   startsAt: number;
   endsAt: number;
   usedAt: number | null;
-  outcome: Attempt["outcome"] | null;
+  outcome: NonNullable<Attempt["outcome"]> | null;
   note: string;
 }
 

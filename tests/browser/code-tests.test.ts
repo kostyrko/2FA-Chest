@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { readSetupLink } from "../../src/core/setup-link";
@@ -48,6 +49,8 @@ test("finds that a login accepts expired codes", async ({ context, extensionId }
   await expect.poll(popup.text).toContain("Not tested yet");
   await ask("codeTest", { id, kind: "open", name: "expired" });
 
+  await ask("codeTest", { id, kind: "note", name: "expired", note: "Private words" });
+
   // The popup comes back to the test that was on screen.
   popup = await openRealPopup(context, extensionId, site);
   await expect.poll(popup.text).toContain("Should be rejected");
@@ -64,6 +67,27 @@ test("finds that a login accepts expired codes", async ({ context, extensionId }
   await expect.poll(popup.text).toContain("Servers differ, so look closer");
   await popup.click("Back");
   await expect.poll(popup.text).toContain("Accepted, worth a closer look");
+  const opening = context.waitForEvent("page");
+  await popup.click("Report");
+  const report = await opening;
+  const row = report.getByRole("row", { name: "Expired", exact: false });
+  await expect(row.filter({ hasText: "Accepted" })).toContainText("Should be rejected");
+  await expect(report.getByLabel("Include my notes")).not.toBeChecked();
+  await expect(report.getByText("Private words")).toHaveCount(0);
+  await report.setViewportSize({ width: 800, height: 1100 });
+  await report.getByLabel("Include my notes").check();
+  await expect(report.getByText("Note: Private words")).toBeVisible();
+  await expect(report.getByText("Read your notes above")).toBeVisible();
+  await report.getByLabel("Include my notes").uncheck();
+  const saving = report.waitForEvent("download");
+  await report.getByRole("button", { name: "Save as text" }).click();
+  const file = await saving;
+  expect(file.suggestedFilename()).toMatch(/^2fa-chest-test-report-[\d-]+\.txt$/);
+  const saved = await readFile(await file.path(), "utf8");
+  expect(saved).toContain("Expired: accepted");
+  expect(saved).not.toContain("Private words");
+  await report.close();
+
   const run: RunView = await ask("codeTest", { id, kind: "view" });
   expect(run.cases.expired?.usedAt).not.toBeNull();
 

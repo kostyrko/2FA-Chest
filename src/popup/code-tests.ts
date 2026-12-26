@@ -87,6 +87,9 @@ export async function codeTests(
     else drawList();
   };
 
+  const openReport = () =>
+    chrome.tabs.create({ url: chrome.runtime.getURL(`report/report.html#${account.id}`) });
+
   const drawList = () => {
     const items = CASES.map((name) => {
       const known = run.cases[name];
@@ -115,7 +118,16 @@ export async function codeTests(
       },
       h("p", {}, words.about),
       h("ul", { className: "cases" }, ...items),
-      ...(hasResults ? [button(words.restart, () => go({ kind: "restart" }), "link")] : []),
+      ...(hasResults
+        ? [
+            h(
+              "div",
+              { className: "row" },
+              button(words.report, openReport),
+              button(words.restart, () => go({ kind: "restart" }), "link"),
+            ),
+          ]
+        : []),
     );
     onTime();
   };
@@ -278,7 +290,7 @@ export async function codeTests(
       own.title,
       () => go({ kind: "open", name: null }),
       tray,
-      h("p", {}, own.expected),
+      h("p", {}, [own.expected, "how" in own ? own.how : ""].join(" ")),
       ...(site ? [] : [h("p", { className: "quiet" }, words.noSite)]),
       over,
       h("div", { className: "row" }, main, renew, toCopy, heard),
