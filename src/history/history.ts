@@ -6,6 +6,7 @@ import { askBackground } from "../shared/messaging";
 import { siteLabel } from "../ui/address";
 import { confirmDanger } from "../ui/confirm";
 import { button, h } from "../ui/dom";
+import { download } from "../ui/download";
 import { labelTags } from "../ui/labels";
 import { pageFrame } from "../ui/steps";
 import { text } from "../ui/text.en";
@@ -215,13 +216,7 @@ function exportCsv(uses: Use[]): void {
     keep: words.exporting.cancel,
     confirm: words.exporting.save,
     onConfirm: async () => {
-      const file = new Blob([toCsv(uses)], { type: "text/csv" });
-      const link = h("a", {
-        href: URL.createObjectURL(file),
-        download: `2fa-chest-history-${new Date().toISOString().slice(0, 10)}.csv`,
-      });
-      link.click();
-      setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+      download(toCsv(uses), "history", "csv");
       document.querySelector("dialog")?.close();
       return undefined;
     },

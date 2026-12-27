@@ -658,6 +658,29 @@ export const text = {
     outcomeLabel: (account: string, time: string) => `What happened with ${account} at ${time}`,
     outcomes: { none: "Not noted", "signed-in": "Signed in", rejected: "Rejected" },
   },
+  report: {
+    title: "Test report",
+    none: "There are no results yet, or they were forgotten when 2FA Chest locked. Open the code tests from the flask beside an account in Workbench.",
+    of: (account: string) =>
+      `Results for ${account}. They are gone when 2FA Chest locks, so save the report first.`,
+    observed: "As observed by the tester. 2FA Chest can't see what a server does.",
+    columns: { test: "Test", time: "Time", expected: "Expected", observed: "Observed" },
+    answers: {
+      accepted: "Accepted",
+      rejected: "Rejected",
+      skipped: "Skipped",
+      inconclusive: "Inconclusive",
+      "not tested": "Not tested",
+    },
+    noted: (note: string) => `Note: ${note}`,
+    withNotes: "Include my notes",
+    notesWarning:
+      "Read your notes above before you send the report. They go into the file as you wrote them, with any names, addresses or codes in them.",
+    leftOut:
+      "Apart from your notes, the file never contains the secret, a code, the name of the account or space, or the site's address. Times are in UTC.",
+    asText: "Save as text",
+    asJson: "Save as JSON",
+  },
   tests: {
     title: "Code tests",
     test: "Test this login",
@@ -665,6 +688,7 @@ export const text = {
     about:
       "Use these codes only on a login that you are allowed to test, with a test account. Go from top to bottom, because many servers refuse older codes after a newer one. The results are gone when 2FA Chest locks.",
     notRun: "Not tested yet",
+    report: "Report",
     restart: "Start all over",
     reusable: (seconds: number) => `Possible for ${seconds} s`,
     reuseNeeds: "Needs a code that was accepted just now",
@@ -725,7 +749,7 @@ export const text = {
       },
       early: {
         title: "Early",
-        expected: "Depends on how much clock difference the server allows. Note what it does.",
+        expected: "Depends on how much clock difference the server allows.",
       },
       "far-future": {
         title: "Far future",
@@ -734,8 +758,8 @@ export const text = {
       current: { title: "Current", expected: "Should be accepted." },
       reused: {
         title: "Reused",
-        expected:
-          "Should be rejected, because each code may work only once. Log out, and log in with it again.",
+        expected: "Should be rejected, because each code may work only once.",
+        how: "Log out, and log in with it again.",
       },
       "leading-zero": {
         title: "Leading zero",
@@ -743,10 +767,10 @@ export const text = {
       },
       "last-second": {
         title: "Last second",
-        expected:
-          "Should be accepted, thanks to the one step of delay. Keep 2FA Chest open until it fills the code, then send the form at once.",
+        expected: "Should be accepted, thanks to the one step of delay.",
+        how: "Keep 2FA Chest open until it fills the code, then send the form at once.",
       },
-    } satisfies Record<CaseName, { title: string; expected: string }>,
+    } satisfies Record<CaseName, { title: string; expected: string; how?: string }>,
   },
   undo: {
     title: "Earlier versions",

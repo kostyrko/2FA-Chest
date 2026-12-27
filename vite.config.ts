@@ -27,6 +27,7 @@ export default defineConfig({
         backup: src("backup/backup.html"),
         undo: src("undo/undo.html"),
         history: src("history/history.html"),
+        report: src("report/report.html"),
         import: src("import/import.html"),
         restore: src("backup/restore.html"),
         unlock: src("unlock/unlock.html"),

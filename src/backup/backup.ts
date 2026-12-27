@@ -3,6 +3,7 @@ import { choosePassword } from "../locks/choose-password";
 import type { BackupCheck, BackupRequest, Proof } from "../shared/messages";
 import { askBackground } from "../shared/messaging";
 import { button, h } from "../ui/dom";
+import { download } from "../ui/download";
 import { spaceSelect } from "../ui/space";
 import { showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
@@ -99,7 +100,7 @@ function saveFile(request: BackupRequest & Proof, onBack: () => void): void {
       problem.textContent = "";
       try {
         const { file } = await askBackground("makeBackup", request);
-        download(file);
+        download(file, "backup", "json");
         isSaved = true;
         checkFile();
       } catch (error) {
@@ -122,17 +123,6 @@ function saveFile(request: BackupRequest & Proof, onBack: () => void): void {
     problem,
     h("div", { className: "row" }, save, back),
   );
-}
-
-/** The name has the date only, because file names are visible to anyone. */
-function download(file: string): void {
-  const now = new Date();
-  const two = (value: number) => String(value).padStart(2, "0");
-  const date = [now.getFullYear(), two(now.getMonth() + 1), two(now.getDate())].join("-");
-  const url = URL.createObjectURL(new Blob([file], { type: "application/json" }));
-  h("a", { href: url, download: `2fa-chest-backup-${date}.json` }).click();
-  // Chrome needs the address for a moment, also while it asks where to save the file.
-  setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
 }
 
 function checkFile(): void {

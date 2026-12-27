@@ -1,0 +1,26 @@
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+caption {
+  padding-bottom: 12px;
+  font-weight: 700;
+  text-align: left;
+}
+
+th,
+td {
+  padding: 10px 12px 10px 0;
+  border-bottom: 1px solid var(--divider);
+  text-align: left;
+  vertical-align: top;
+}
+
+td:nth-child(2) {
+  font-variant-numeric: tabular-nums;
+}
+
+.note {
+  overflow-wrap: anywhere;
+}

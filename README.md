@@ -35,6 +35,7 @@ To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpa
 | `src/backup`     | Backup files: saving, checking, restoring            |
 | `src/undo`       | Earlier versions, and going back to them             |
 | `src/history`    | When and where codes were used, if the user wants it |
+| `src/report`     | The results of the code tests, as text or JSON       |
 | `src/import`     | Accounts from pictures and from Google Authenticator |
 | `src/account`    | The page to edit or delete an account                |
 | `src/core`       | Codes and setup links, without the browser           |
