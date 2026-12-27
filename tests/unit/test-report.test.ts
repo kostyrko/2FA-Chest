@@ -29,7 +29,10 @@ it("a report says what happened, and nothing about whose account it was", async 
   await service.editAccount({ id, changes: { environment: "Ostrich", role: "Lizard" } });
   const codes: string[] = [];
   for (const name of ["far-future", "current", "reused"] as const) {
-    await service.codeTest({ id, kind: "open", name });
+    const opened = await service.codeTest({ id, kind: "open", name });
+    // A code that starts with 0 is passed over, and then the suitable one is still to come.
+    const { from = 0 } = opened.cases[name] ?? {};
+    if (from > extension.clock) extension.wait(from - extension.clock);
     await service.codeTest({ id, kind: "note", name, note: "seen by Hamster" });
     const answer = name === "far-future" ? "rejected" : "accepted";
     const run = await service.codeTest({ id, kind: "answer", name, answer, wasInTime: true });
@@ -46,12 +49,13 @@ it("a report says what happened, and nothing about whose account it was", async 
       withNotes,
     );
   const report = make(false);
+  const time = new Date(extension.clock).toISOString().slice(0, 19).replace("T", " ");
   expect(report.results.map(({ observed }) => observed)).toEqual([
     ...["not tested", "not tested", "not tested", "rejected"],
     ...["accepted", "accepted", "not tested", "not tested"],
   ]);
   expect(reportText(report)).toContain(
-    "Reused: accepted\n  Time: 2026-12-26 12:00:01 UTC\n  Expected: Should be rejected",
+    `Reused: accepted\n  Time: ${time} UTC\n  Expected: Should be rejected`,
   );
 
   const files = [reportText(report), JSON.stringify(report)];
