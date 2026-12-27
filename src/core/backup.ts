@@ -121,7 +121,8 @@ function idsOf(items: { id: string }[]): Set<string> {
 }
 
 function checkId(value: unknown): string {
-  if (typeof value !== "string" || !/^[0-9a-z-]{1,64}$/i.test(value)) {
+  // Ids are used as names in lists, where one like “constructor” would find something else.
+  if (typeof value !== "string" || !/^[0-9a-z-]{1,64}$/i.test(value) || value in {}) {
     throw new InvalidInputError("Invalid id");
   }
   return value;

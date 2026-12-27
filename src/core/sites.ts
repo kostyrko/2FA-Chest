@@ -42,6 +42,12 @@ export interface RegisteredName {
 }
 
 const isLocalhost = (host: string) => host === "localhost" || host.endsWith(".localhost");
+/** Without encryption, others on the network can read a code, or put their own page there. */
+export function isUnprotected(origin: string): boolean {
+  const { protocol, hostname } = new URL(origin);
+  const isThisComputer = isLocalhost(hostname) || /^127(\.\d+){3}$|^\[::1\]$/.test(hostname);
+  return protocol === "http:" && !isThisComputer;
+}
 const isLocalOrNumber = (host: string) => isLocalhost(host) || parse(host).isIp === true;
 
 /**

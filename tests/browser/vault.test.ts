@@ -229,3 +229,23 @@ async function findExtension(context: BrowserContext, name: string): Promise<str
   if (!id) throw new Error(`${name} is not loaded`);
   return id;
 }
+
+test("closing the last window locks the vault, also where Chrome goes on running", async ({
+  context,
+  extensionId,
+}) => {
+  const page = await openPage(context, extensionId);
+  await ask(page, "setup", { password: PASSWORD });
+  const worker = context.serviceWorkers()[0];
+  if (!worker) throw new Error("No service worker");
+  // Chrome on Linux ends with its last window, so here it only looks as if there were none.
+  await worker.evaluate(() => {
+    chrome.windows.getAll = (async () => []) as never;
+  });
+  const closing = await page.evaluate(async () => (await chrome.windows.create({}))?.id ?? 0);
+  expect(await ask(page, "state")).toMatchObject({ value: { vault: "unlocked" } });
+  await page.evaluate((id) => chrome.windows.remove(id), closing);
+  await expect
+    .poll(async () => (await ask(page, "state")).value)
+    .toMatchObject({ vault: "locked" });
+});

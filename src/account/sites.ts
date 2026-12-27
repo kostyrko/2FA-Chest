@@ -3,6 +3,7 @@ import {
   type AllowedSite,
   canHaveSubdomains,
   isAllowed,
+  isUnprotected,
   MOST_SITES,
   readAddress,
 } from "../core/sites";
@@ -51,6 +52,9 @@ export function siteFields(saved: AllowedSite[], known: string[]) {
             fullAddress(site.origin),
             // Those of co.uk or github.io belong to many different people.
             ...(canHaveSubdomains(site.origin) ? [subdomains] : []),
+            ...(isUnprotected(site.origin)
+              ? [h("p", { className: "quiet" }, words.unprotected)]
+              : []),
           ),
           remove,
         );

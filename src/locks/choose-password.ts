@@ -1,3 +1,4 @@
+import { secretCopy } from "../ui/copy-code";
 import { button, field, h } from "../ui/dom";
 import { showStep } from "../ui/steps";
 import { text } from "../ui/text.en";
@@ -20,19 +21,13 @@ export interface PasswordStep {
 export function choosePassword(step: PasswordStep, suggestion = suggestPassphrase()): void {
   const own = { ...text.password, ...step.words };
   const phrase = h("p", { className: "passphrase" }, suggestion);
-  const copy = button(
-    own.copy,
-    async () => {
-      await navigator.clipboard.writeText(phrase.textContent ?? "");
-      copy.textContent = own.copied;
-    },
-    "link",
-  );
+  const copy = secretCopy(own, () => phrase.textContent ?? "", "link");
   const another = button(
     own.another,
     () => {
       phrase.textContent = suggestPassphrase();
-      copy.textContent = own.copy;
+      copy.button.textContent = own.copy;
+      copy.note.textContent = "";
     },
     "link",
   );
@@ -54,7 +49,8 @@ export function choosePassword(step: PasswordStep, suggestion = suggestPassphras
       { className: "tray" },
       h("p", { className: "quiet" }, own.suggested),
       phrase,
-      h("div", { className: "row" }, copy, another),
+      h("div", { className: "row" }, copy.button, another),
+      copy.note,
     ),
     button(own.useOwn, () => typePassword(step), "link"),
     h("div", {}, next),

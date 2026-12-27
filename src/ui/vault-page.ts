@@ -1,6 +1,6 @@
 import { CommandError } from "../shared/errors";
 import type { LockedNotice, StateView } from "../shared/messages";
-import { askBackground } from "../shared/messaging";
+import { askBackground, isOwnContext } from "../shared/messaging";
 import { countDown } from "./count-down";
 import { button, field, h } from "./dom";
 import { icon } from "./icons";
@@ -34,8 +34,8 @@ export function runVaultPage(vaultPage: VaultPage): void {
   page = vaultPage;
 
   // Sent by the keeper, whoever locked the vault. What is on screen goes at once.
-  chrome.runtime.onMessage.addListener((message: Partial<LockedNotice>) => {
-    if (message.to === "pages" && message.event === "locked")
+  chrome.runtime.onMessage.addListener((message: Partial<LockedNotice>, sender) => {
+    if (isOwnContext(sender) && message.to === "pages" && message.event === "locked")
       lockScreen().catch(() => showProblem(text.errors.other));
   });
 

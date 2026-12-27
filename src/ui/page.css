@@ -109,3 +109,8 @@ dialog h2 {
   letter-spacing: -0.01em;
   overflow-wrap: anywhere;
 }
+
+/* Waiting for its first message. */
+.quiet[role="status"]:empty {
+  display: none;
+}

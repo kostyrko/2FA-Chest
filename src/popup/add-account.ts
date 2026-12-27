@@ -4,6 +4,7 @@ import { fromBase64, toBase64 } from "../core/bytes";
 import { isExport, readExport } from "../core/google-export";
 import { nextCodeAt, totp } from "../core/otp";
 import { LinkError, readPasted } from "../core/setup-link";
+import { isUnprotected } from "../core/sites";
 import { codesInFile, codesOnPage } from "../qr/pictures";
 import { CommandError } from "../shared/errors";
 import type { VaultView } from "../shared/messages";
@@ -227,6 +228,9 @@ export function addAccount(
               allow,
               h("span", {}, text.sites.allowNew(siteLabel(site))),
             ),
+            ...(isUnprotected(site)
+              ? [h("p", { className: "quiet" }, text.sites.unprotected)]
+              : []),
           ]),
       h("p", {}, periodSeconds === undefined ? words.checkCounted : words.check),
       problem,

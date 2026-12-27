@@ -42,6 +42,8 @@ export const text = {
     },
     exists: "2FA Chest is already set up. Open it from the toolbar.",
   },
+  inClipboard:
+    "Other programs can read what you copied. Once you have stored it, copy something else to replace it.",
   password: {
     title: "Choose a password",
     intro: "It locks every code. Only you have it, so nobody can send you a new one.",
@@ -243,6 +245,8 @@ export const text = {
     remove: "Remove",
     removeLabel: (site: string) => `Remove ${site}`,
     subdomains: "Also on its subdomains",
+    unprotected:
+      "This address is not encrypted (http). Others on the network could read the code or change the page.",
     invalid: "This is not the address of a website. Copy it from the address bar.",
     tooMany: "This account has as many sites as it can have. Remove one first.",
     resembles: (saved: string) =>
