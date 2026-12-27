@@ -24,7 +24,8 @@ To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpa
 
 | Folder           | Holds                                                |
 | ---------------- | ---------------------------------------------------- |
-| `src/background` | Service worker: storage, filling                     |
+| `src/background` | Service worker: storage                              |
+| `src/fill`       | The script that puts a code into a website's field   |
 | `src/keeper`     | Hidden page that holds the vault key while unlocked  |
 | `src/popup`      | The popup                                            |
 | `src/setup`      | First-time setup                                     |

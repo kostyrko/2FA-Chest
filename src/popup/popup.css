@@ -459,3 +459,17 @@ label.check {
   gap: 10px;
   overflow-wrap: anywhere;
 }
+
+/* A button of the list has no background, but filling is what the user came for. */
+.accounts button.fill {
+  flex: none;
+  min-width: 44px;
+  padding: 0 10px;
+  background: var(--quiet);
+  color: var(--action);
+  font-weight: 700;
+}
+
+.screen > .error {
+  padding: 0 16px 8px;
+}
