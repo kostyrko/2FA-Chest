@@ -1,3 +1,5 @@
+import type { CaseName, Outcome } from "../core/code-tests";
+
 const unlocked =
   "While it is unlocked, anyone at this computer can see and copy your codes, also if you have a password. Harmful software could read them too. Lock it when you leave.";
 
@@ -597,7 +599,7 @@ export const text = {
   },
   workbench: {
     title: "Workbench",
-    text: "Tools for testing 2FA logins. You can give each account an environment, such as staging, and a role, such as buyer, and filter the list by them. More tools will follow.",
+    text: "Tools for testing 2FA logins. You can give each account an environment, such as staging, and a role, such as buyer, and filter the list by them. The flask beside an account opens tests of how its login handles old, early and reused codes.",
     on: "Use Workbench",
     turnedOn: "Workbench is on. Open an account with the pencil to give it labels.",
     turnedOff: "Workbench is off. Your labels are kept, and return when you turn it on again.",
@@ -651,9 +653,100 @@ export const text = {
       shown === all ? `Entries: ${all}` : `Entries: ${shown} of ${all}`,
     filled: (site: string) => `Filled on ${site}`,
     copied: (site: string) => `Copied while on ${site}`,
+    test: (title: string) => `Test: ${title}`,
     nowhere: "Copied",
     outcomeLabel: (account: string, time: string) => `What happened with ${account} at ${time}`,
     outcomes: { none: "Not noted", "signed-in": "Signed in", rejected: "Rejected" },
+  },
+  tests: {
+    title: "Code tests",
+    test: "Test this login",
+    testLabel: (account: string) => `Test the login of ${account}`,
+    about:
+      "Use these codes only on a login that you are allowed to test, with a test account. Go from top to bottom, because many servers refuse older codes after a newer one. The results are gone when 2FA Chest locks.",
+    notRun: "Not tested yet",
+    restart: "Start all over",
+    reusable: (seconds: number) => `Possible for ${seconds} s`,
+    reuseNeeds: "Needs a code that was accepted just now",
+    noReuse:
+      "The accepted code has expired, so using it again would prove nothing. Do the test “Current” again, and then this one right after it.",
+    testCode: "Test code",
+    age: {
+      current: (seconds: number) => `Current for ${seconds} s more`,
+      last: (seconds: number) => `Changes in ${seconds} s`,
+      early: (seconds: number) => `Becomes current in ${seconds} s`,
+      expired: (seconds: number) => `Expired ${seconds} s ago`,
+    },
+    comesIn: (seconds: number) =>
+      seconds < 100
+        ? `The right moment comes in ${seconds} s`
+        : `The right moment comes in ${Math.ceil(seconds / 60)} minutes`,
+    fill: "Fill test code",
+    copy: "Copy",
+    renew: "New test code",
+    over: "This code no longer fits the test.",
+    noSite: "To fill the code, open the login page and allow it for this account.",
+    whatDid: "What did the server do?",
+    answers: { accepted: "Accepted", rejected: "Rejected", skipped: "Skip" },
+    sentBefore: (time: string) => `Did you send the form before ${time}?`,
+    yes: "Yes",
+    no: "No, or not sure",
+    note: "Note",
+    next: (title: string) => `Next: ${title}`,
+    all: "All tests",
+    outcome: ({ observed, verdict }: Outcome) => {
+      const names = {
+        accepted: "Accepted",
+        rejected: "Rejected",
+        inconclusive: "Inconclusive",
+        skipped: "Skipped",
+      };
+      const verdicts = { expected: ", as expected", look: ", worth a closer look" };
+      return names[observed] + (verdicts[verdict as "expected"] ?? "");
+    },
+    explained: ({ observed, verdict, because }: Outcome): string => {
+      if (because === "late")
+        return "Inconclusive: when you sent it, the code was no longer the right one for this test.";
+      if (because === "later-code")
+        return "Inconclusive: the server had accepted a later code, and may refuse this one only for that reason.";
+      if (observed === "skipped") return "Skipped.";
+      if (verdict === "expected") return "As expected.";
+      if (verdict === "policy") return "Noted. Servers may differ here.";
+      return "Not what the standard asks for. Servers differ, so look closer before you call it a mistake.";
+    },
+    cases: {
+      "just-expired": {
+        title: "Just expired",
+        expected: "Either is fine. The standard recommends accepting at most one step of delay.",
+      },
+      expired: {
+        title: "Expired",
+        expected: "Should be rejected. The code is two steps old, or older.",
+      },
+      early: {
+        title: "Early",
+        expected: "Depends on how much clock difference the server allows. Note what it does.",
+      },
+      "far-future": {
+        title: "Far future",
+        expected: "Should be rejected. No clock is that wrong.",
+      },
+      current: { title: "Current", expected: "Should be accepted." },
+      reused: {
+        title: "Reused",
+        expected:
+          "Should be rejected, because each code may work only once. Log out, and log in with it again.",
+      },
+      "leading-zero": {
+        title: "Leading zero",
+        expected: "Should be accepted. Some servers lose a zero at the start.",
+      },
+      "last-second": {
+        title: "Last second",
+        expected:
+          "Should be accepted, thanks to the one step of delay. Keep 2FA Chest open until it fills the code, then send the form at once.",
+      },
+    } satisfies Record<CaseName, { title: string; expected: string }>,
   },
   undo: {
     title: "Earlier versions",

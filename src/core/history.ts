@@ -1,4 +1,5 @@
 import { type Account, checkLabels, type Labels } from "./account";
+import { type CaseName, isCase } from "./code-tests";
 import { InvalidInputError } from "./invalid-input";
 import { originOf } from "./sites";
 
@@ -14,6 +15,8 @@ export interface Use extends Labels {
   action: "filled" | "copied";
   /** The website that was open, or null if there was none. */
   site: string | null;
+  /** Which code test it was part of. */
+  test?: CaseName;
   /** What the user says happened. Nobody else can know. */
   outcome?: Outcome;
 }
@@ -32,6 +35,7 @@ export interface UseRequest {
   id: string;
   action: Use["action"];
   site: string | null;
+  test?: CaseName;
 }
 
 /** Nothing is recorded until the user has asked for it. */
@@ -54,7 +58,7 @@ export function withoutOld(history: History, now: number): History {
 /** Returns the history as it was if there is nothing to record. */
 export function addUse(
   history: History,
-  { action, site }: Omit<UseRequest, "id">,
+  { action, site, test }: Omit<UseRequest, "id">,
   account: Account,
   space: string,
   now: number,
@@ -62,18 +66,20 @@ export function addUse(
 ): History {
   if (action !== "filled" && action !== "copied") throw new InvalidInputError("Unknown action");
   if (site !== null && originOf(site) !== site) throw new InvalidInputError("Invalid site");
+  if (test !== undefined && !isCase(test)) throw new InvalidInputError("Unknown test");
   if (!history.isOn) return history;
   const last = history.uses.at(-1);
   const isSame =
     last?.accountId === account.id &&
     last.action === action &&
+    last.test === test &&
     last.site === site &&
     Math.abs(now - Date.parse(last.at)) < SAME_USE;
   if (isSame) return history;
   const use: Use = {
     ...{ id: newId(), at: new Date(now).toISOString(), accountId: account.id },
     ...{ issuer: account.issuer, name: account.name, space, ...checkLabels(account) },
-    ...{ action, site },
+    ...{ action, site, ...(test ? { test } : {}) },
   };
   return withoutOld({ ...history, uses: [...history.uses, use] }, now);
 }
@@ -94,6 +100,7 @@ const COLUMNS = {
   Time: ({ at }) => at,
   Site: ({ site }) => site ?? "",
   Action: ({ action }) => action,
+  Test: ({ test }) => test ?? "",
   Outcome: ({ outcome }) => outcome ?? "",
   "Site or company": ({ issuer }) => issuer,
   "Account name": ({ name }) => name,

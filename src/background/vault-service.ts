@@ -421,6 +421,14 @@ export class VaultService implements Handlers<PageCommands> {
       return null;
     });
 
+  codeTest: Handlers<PageCommands>["codeTest"] = (request) =>
+    this.#inTurn(async () => {
+      // Codes that are not of now are for testers only.
+      if (!(await this.#options.device.workbench())) throw new CommandError("invalid");
+      await this.#syncKeeper();
+      return this.#options.askKeeper("codeTest", request);
+    });
+
   hideBackupReminder: Handlers<PageCommands>["hideBackupReminder"] = ({ missing }) =>
     this.#inTurn(async () => {
       await this.#openedVault();

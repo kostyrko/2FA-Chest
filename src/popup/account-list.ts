@@ -33,13 +33,14 @@ interface Surroundings {
   /** The open website, if there is one. */
   site: (OpenPage & { lookAlike: LookAlike | null }) | null;
   onAdd: (spaceId: string) => void;
+  onTest: (account: AccountView) => void;
   onAllow: () => void;
 }
 
 /** The list of accounts, which keeps its codes current for as long as it is on screen. */
 export async function accountList(
   start: VaultView,
-  { site, onAdd, onAllow }: Surroundings,
+  { site, onAdd, onAllow, onTest }: Surroundings,
 ): Promise<HTMLElement> {
   let view = start;
   const { spaces } = view;
@@ -111,6 +112,8 @@ export async function accountList(
 
   const copied: Copied = (id) =>
     void recordUse({ id, action: "copied", site: site?.origin ?? null });
+  const testFor = (account: AccountView) =>
+    workbench && account.type === "totp" ? () => onTest(account) : null;
   const fillFor = (account: AccountView): Fill | null =>
     site && isOnSite(account)
       ? async (code) => {
@@ -151,6 +154,7 @@ export async function accountList(
         ? accountOnLid(first, spaceOf(first), labels(first), newCode, {
             site: siteOf(first),
             fill: fillFor(first),
+            test: testFor(first),
             copied,
           })
         : undefined;
@@ -163,6 +167,7 @@ export async function accountList(
       accountRow(account, spaceOf(account), labels(account), newCode, {
         fill: query === "" ? fillFor(account) : null,
         copied,
+        test: testFor(account),
       });
     // A search is ordered as the list is, since the user looks for something else.
     const onSite = (query === "" ? found.filter(isOnSite) : []).map(toRow);
@@ -349,6 +354,13 @@ function switcher(spaces: Space[], start: string | null, onChange: (id: string |
 
 /** Puts this code into the open page. */
 type Fill = (code: string) => Promise<void>;
+interface RowActions {
+  fill: Fill | null;
+  copied: Copied;
+  /** Opens the code tests, or null outside Workbench. */
+  test: (() => void) | null;
+}
+
 type Copied = (id: string) => void;
 type NewCode = (id: string) => Promise<void>;
 
@@ -361,7 +373,7 @@ function accountOnLid(
   space: string,
   tags: HTMLElement[],
   newCode: NewCode,
-  { site, fill, copied }: { site: string; fill: Fill | null; copied: Copied },
+  { site, fill, copied, test }: RowActions & { site: string },
 ): Shown {
   const code = codeOf(first, "code large");
   const below = h("div", { className: "below" });
@@ -419,6 +431,7 @@ function accountOnLid(
         h("span", { className: "spacer" }),
         code.ring,
         another,
+        ...(test ? [testButton(first, test, "on-lid square")] : []),
         editButton(first, "on-lid square"),
       ),
       below,
@@ -495,7 +508,7 @@ function accountRow(
   space: string,
   tags: HTMLElement[],
   newCode: NewCode,
-  { fill, copied }: { fill: Fill | null; copied: Copied },
+  { fill, copied, test }: RowActions,
 ): Shown {
   const label = tags.length > 0 ? labelledName(first) : accountLabel(first);
   const code = codeOf(first, "code");
@@ -560,10 +573,19 @@ function accountRow(
     copyButton,
     ...(filling ? [filling.element] : []),
     another,
+    ...(test ? [testButton(first, test, "edit test")] : []),
     editButton(first, "edit"),
     heard,
   );
   return { id: first.id, element, use, update, showTime };
+}
+
+function testButton(account: AccountView, onClick: () => void, className: string): HTMLElement {
+  const test = button("", onClick, className);
+  test.append(icon("test"));
+  test.title = text.tests.test;
+  test.setAttribute("aria-label", text.tests.testLabel(labelledName(account)));
+  return test;
 }
 
 /** For a counter-based account that shows a code already. */

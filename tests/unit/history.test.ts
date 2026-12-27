@@ -74,7 +74,7 @@ it("makes a CSV file in which no cell is a formula", () => {
   const [use] = add(on, filled).uses as [Use];
   const names = ["=1+1", "+1", "-1", "@SUM(A1)", " =1", "\t=1", 'a "b", c\r\nd'];
   const lines = toCsv(names.map((name) => ({ ...use, name })));
-  expect(lines).toContain('"Time","Site","Action"');
+  expect(lines).toContain('"Time","Site","Action","Test"');
   for (const name of names.slice(0, -1)) expect(lines).toContain(`,"'${name}",`);
   expect(lines).toContain('"a ""b"", c\r\nd"');
 });

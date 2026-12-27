@@ -199,12 +199,14 @@ function row(
       h(
         "div",
         { className: "quiet" },
-        [shows.spaces ? use.space : "", where].filter(Boolean).join(" · "),
+        [shows.spaces ? use.space : "", where, testOf(use)].filter(Boolean).join(" · "),
       ),
     ),
     outcome,
   );
 }
+
+const testOf = ({ test }: Use) => (test ? words.test(text.tests.cases[test].title) : "");
 
 function exportCsv(uses: Use[]): void {
   confirmDanger({
