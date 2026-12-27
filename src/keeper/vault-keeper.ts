@@ -11,6 +11,7 @@ import { type BackupContent, backupContent, codeSettings, compareBackup } from "
 import { encodeBase32 } from "../core/base32";
 import { type Bytes, fromBase64 } from "../core/bytes";
 import { type ExportPart, readCode } from "../core/google-export";
+import { addUse, type History, NO_HISTORY, setOutcome, withoutOld } from "../core/history";
 import { InvalidInputError } from "../core/invalid-input";
 import { hotp, nextCodeAt, totp } from "../core/otp";
 import { readRecoveryKey } from "../core/recovery-key";
@@ -53,7 +54,7 @@ import {
   type PasswordCost,
   unlockVaultKey,
 } from "../vault/encryption";
-import { COUNTERS, UNDOABLE } from "../vault/safe-storage";
+import { COUNTERS, HISTORY, UNDOABLE } from "../vault/safe-storage";
 
 /** What is encrypted as one version of the vault. The change is shown in the undo list. */
 interface VaultVersion {
@@ -86,6 +87,7 @@ interface Contents {
   versions: Record<SealedName, number>;
   vault: VaultVersion;
   counters: Counters;
+  history: History;
 }
 
 /** What was read from QR codes and links, before the user chooses what to save. */
@@ -102,6 +104,7 @@ const nothingCollected = (): Collected => ({ single: new Map(), parts: new Map()
 interface Pending {
   vault?: VaultVersion;
   counters?: Counters;
+  history?: History;
   codeFor?: string;
   /** The collected accounts are saved, so they can go. */
   endsImport?: boolean;
@@ -172,8 +175,8 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
       spaces: [{ id: crypto.randomUUID(), name: "Personal", color: SPACE_COLORS[0] ?? "" }],
       accounts: [],
     });
-    const versions = { vault: 0, counters: 0 };
-    const contents = { versions, vault: first, counters: NO_COUNTERS };
+    const versions = { vault: 0, counters: 0, history: 0 };
+    const contents = { versions, vault: first, counters: NO_COUNTERS, history: NO_HISTORY };
     this.#open(locks, key, isOpen(header) ? null : autoLockMinutes, contents);
     this.#required().pending = { vault: first };
     return header;
@@ -264,7 +267,10 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const unlocked = this.#required();
     if (locks !== this.#locks) throw new CommandError("locked");
     const { header, key, isNewKey } = changed;
-    if (isNewKey) unlocked.pending = { key, vault: unlocked.vault, counters: unlocked.counters };
+    if (isNewKey) {
+      const { vault, counters, history } = unlocked;
+      unlocked.pending = { key, vault, counters, history };
+    }
     return { header, isNewKey };
   };
 
@@ -426,6 +432,41 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     // Starting again from 0 would repeat codes, so a lost counter is reported instead.
     if (next === undefined) throw new DamagedDataError("The counter is missing");
     unlocked.pending = { counters: withCounter(unlocked, id, next + 1), codeFor: id };
+    return null;
+  };
+
+  recordUse: Handlers<KeeperCommands>["recordUse"] = async ({ id, ...use }) => {
+    const unlocked = this.#use();
+    const { history, vault } = unlocked;
+    const account = find(vault.data, id);
+    const space = vault.data.spaces.find((each) => each.id === account.spaceId)?.name ?? "";
+    const newId = () => crypto.randomUUID();
+    const after = addUse(history, use, account, space, this.#options.clock(), newId);
+    if (after === history) return { changed: false };
+    unlocked.pending = { history: after };
+    return { changed: true };
+  };
+
+  history: Handlers<KeeperCommands>["history"] = async () => {
+    const unlocked = this.#use();
+    const { history } = unlocked;
+    const kept = withoutOld(history, this.#options.clock());
+    const changed = kept !== history;
+    if (changed) unlocked.pending = { history: kept };
+    return { isOn: kept.isOn, uses: kept.uses.toReversed(), changed };
+  };
+
+  changeHistory: Handlers<KeeperCommands>["changeHistory"] = async (change) => {
+    const unlocked = this.#use();
+    const { history } = unlocked;
+    if (change.kind === "switch") {
+      if (typeof change.isOn !== "boolean") throw new InvalidInputError("On or off is needed");
+      unlocked.pending = { history: { ...history, isOn: change.isOn } };
+    } else if (change.kind === "clear") {
+      unlocked.pending = { history: { ...history, uses: [] } };
+    } else {
+      unlocked.pending = { history: setOutcome(history, change.id, change.outcome) };
+    }
     return null;
   };
 
@@ -765,12 +806,28 @@ async function readRecord(
   return content;
 }
 
-async function readAll(key: CryptoKey, { vault, counters }: StoredRecords): Promise<Contents> {
+async function readAll(key: CryptoKey, stored: StoredRecords): Promise<Contents> {
+  const { vault, counters, history } = stored;
   return {
-    versions: { vault: vault.version, counters: counters?.version ?? 0 },
+    versions: {
+      vault: vault.version,
+      counters: counters?.version ?? 0,
+      history: history?.version ?? 0,
+    },
     vault: (await readRecord(key, UNDOABLE, vault)) as VaultVersion,
     counters: counters ? ((await readRecord(key, COUNTERS, counters)) as Counters) : NO_COUNTERS,
+    history: history ? await readHistory(key, history) : NO_HISTORY,
   };
+}
+
+/** A damaged history must never keep anyone away from the codes, so it starts again. */
+async function readHistory(key: CryptoKey, stored: StoredRecord): Promise<History> {
+  try {
+    return (await readRecord(key, HISTORY, stored)) as History;
+  } catch (error) {
+    if (error instanceof DamagedDataError) return NO_HISTORY;
+    throw error;
+  }
 }
 
 function withCounter({ counters }: Contents, id: string, next: number): Counters {

@@ -21,7 +21,7 @@ import {
   passkeyPlace,
   type VaultHeader,
 } from "../vault/encryption";
-import { type Change, COUNTERS, type SafeStorage, UNDOABLE } from "../vault/safe-storage";
+import { type Change, COUNTERS, HISTORY, type SafeStorage, UNDOABLE } from "../vault/safe-storage";
 import type { DeviceSettings } from "./device-settings";
 
 const HEADER = "header";
@@ -154,7 +154,8 @@ export class VaultService implements Handlers<PageCommands> {
       );
       // If this fails, the vault stays open, and the locks that were saved before still count.
       // Undo copies made without any lock would keep everything readable, so they go.
-      if (isNewKey) await this.#save(["vault", "counters"], [headerChange(header)], true);
+      if (isNewKey)
+        await this.#save(["vault", "counters", "history"], [headerChange(header)], true);
       else await storage.save([headerChange(header)]);
       if (request.newPassword) await device.setPasswordUsed();
       const minutes = isOpen(header) ? null : await device.autoLockMinutes();
@@ -396,6 +397,30 @@ export class VaultService implements Handlers<PageCommands> {
       return null;
     });
 
+  recordUse: Handlers<PageCommands>["recordUse"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { changed } = await this.#options.askKeeper("recordUse", request);
+      if (changed) await this.#save(["history"]);
+      return null;
+    });
+
+  history: Handlers<PageCommands>["history"] = () =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      const { changed, ...view } = await this.#options.askKeeper("history", {});
+      if (changed) await this.#save(["history"]);
+      return view;
+    });
+
+  changeHistory: Handlers<PageCommands>["changeHistory"] = (request) =>
+    this.#inTurn(async () => {
+      await this.#syncKeeper();
+      await this.#options.askKeeper("changeHistory", request);
+      await this.#save(["history"]);
+      return null;
+    });
+
   hideBackupReminder: Handlers<PageCommands>["hideBackupReminder"] = ({ missing }) =>
     this.#inTurn(async () => {
       await this.#openedVault();
@@ -481,12 +506,14 @@ export class VaultService implements Handlers<PageCommands> {
     const header = await storage.read(HEADER);
     const vault = await storage.read(UNDOABLE);
     const counters = await storage.read(COUNTERS);
+    const history = await storage.read(HISTORY);
     if (!header && !vault) return undefined;
     if (!header || !vault) throw new DamagedDataError("Part of the vault is missing");
     return {
       header: header.content,
       vault: sealedRecord(vault),
       counters: counters ? sealedRecord(counters) : null,
+      history: history ? sealedRecord(history) : null,
     };
   }
 
@@ -522,11 +549,13 @@ export class VaultService implements Handlers<PageCommands> {
 
   /** The service worker may have stopped between saving a change and telling the keeper. */
   async #syncKeeper(): Promise<void> {
-    const { vault, counters } = await this.#openedVault();
+    const { vault, counters, history } = await this.#openedVault();
     const { versions } = await this.#options.askKeeper("status", {});
-    if (vault.version !== versions?.vault || (counters?.version ?? 0) !== versions.counters) {
-      await this.#options.askKeeper("load", { vault, counters });
-    }
+    const isCurrent =
+      vault.version === versions?.vault &&
+      (counters?.version ?? 0) === versions.counters &&
+      (history?.version ?? 0) === versions.history;
+    if (!isCurrent) await this.#options.askKeeper("load", { vault, counters, history });
   }
 
   #inTurn<T>(task: () => Promise<T>): Promise<T> {

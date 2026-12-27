@@ -40,7 +40,11 @@ export function codeButton(code: HTMLElement, label: string, onClick: () => unkn
 }
 
 /** A large code outside the list, with the time left beside it and “Copied” below. */
-export function largeCode(code: HTMLElement, ring: Element): HTMLElement {
+export function largeCode(
+  code: HTMLElement,
+  ring: Element,
+  onCopied: () => unknown = () => {},
+): HTMLElement {
   const said = h("p", { className: "said" });
   said.setAttribute("aria-hidden", "true");
   const say = (isCopied: boolean) => {
@@ -49,7 +53,10 @@ export function largeCode(code: HTMLElement, ring: Element): HTMLElement {
   };
   const { heard, copy } = copying(
     () => (code.textContent ?? "").replace(/\D/g, ""),
-    () => say(true),
+    () => {
+      say(true);
+      onCopied();
+    },
     () => say(false),
   );
   const copyButton = codeButton(code, text.code.copyTitle, copy);

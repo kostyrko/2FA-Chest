@@ -1,0 +1,55 @@
+.filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.days {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.days h2 {
+  font-size: 16px;
+}
+
+.days ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.days li {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--divider);
+}
+
+.time {
+  align-self: flex-start;
+  font-variant-numeric: tabular-nums;
+}
+
+.who {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.tag {
+  margin-left: 8px;
+  padding: 1px 8px;
+  border: 1px solid var(--workbench);
+  border-radius: 10px;
+  color: var(--workbench);
+  font-size: 13px;
+}
+
+.outcome {
+  flex: none;
+  width: 150px;
+  height: 40px;
+}

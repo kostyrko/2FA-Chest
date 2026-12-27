@@ -140,6 +140,14 @@ const ready = (...more: string[]) =>
         location.href = chrome.runtime.getURL("backup/restore.html");
       }),
     ),
+    h("p", { className: "end" }, words.done.history),
+    h(
+      "div",
+      { className: "row" },
+      button(text.history.title, () => {
+        location.href = chrome.runtime.getURL("history/history.html");
+      }),
+    ),
   );
 
 const { vault } = await askBackground("state", {});
