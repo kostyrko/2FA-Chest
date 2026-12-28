@@ -2,7 +2,7 @@
 
 Please do not report security problems in a public issue.
 
-Use **Report a vulnerability** on this repository's Security tab. If that is not available, open an issue that says only that you have a security report, without details, and we will arrange a private channel.
+Use **Report a vulnerability** on this repository's Security tab. If that is not available, write to <mkostyrko+2fachest@gmail.com>.
 
 Do not include real codes, secrets or vault files. Invented ones are enough to show a problem.
 

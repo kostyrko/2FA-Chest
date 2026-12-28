@@ -203,7 +203,12 @@ function about(): Node[] {
       link(own.notices, chrome.runtime.getURL("THIRD-PARTY-NOTICES.txt")),
     ),
     h("p", {}, own.securityText),
-    h("div", { className: "links" }, link(own.security, `${source}/security`)),
+    h(
+      "div",
+      { className: "links" },
+      link(own.security, `${source}/security`),
+      link(own.contact, "mailto:mkostyrko+2fachest@gmail.com"),
+    ),
   ];
 }
 

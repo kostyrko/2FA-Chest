@@ -17,7 +17,7 @@
     "check": "npm run lint && npm run typecheck && npm run test && npm run test:browser",
     "test-login": "node test-login/start.mjs",
     "trial:keeper": "node trials/keeper/run.mjs",
-    "package": "npm run build && rm -f 2fa-chest.zip && cd dist && zip -X -q -r ../2fa-chest.zip ."
+    "package": "npm run build && node scripts/package.mjs"
   },
   "dependencies": {
     "@noble/hashes": "2.5.1",

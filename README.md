@@ -43,12 +43,16 @@ To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpa
 | `tests`          | Unit tests and browser tests                         |
 | `test-login`     | A login page with mistakes that can be switched on   |
 | `trials`         | Experiments that answer one technical question each  |
-| `docs`           | The format of a backup file                          |
+| `docs`           | Backup format, security review, releasing            |
 | `docs/decisions` | Technical decisions and their reasons                |
 
 ## Security
 
 See [SECURITY.md](SECURITY.md). Never put a real code, secret or password in this repository, its issues or its tests.
+
+## Privacy and releases
+
+2FA Chest sends nothing anywhere. See [PRIVACY.md](PRIVACY.md). How a version gets into the store, and how to check that it was made from this code, is in [docs/releasing.md](docs/releasing.md).
 
 ## Licence
 
