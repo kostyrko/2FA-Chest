@@ -19,6 +19,8 @@ document.title = words.title;
 /** Set while a change has begun, to say after a lock that nothing came of it. */
 let underWay = false;
 
+const CLIPBOARD: chrome.permissions.Permissions = { permissions: ["clipboardWrite"] };
+
 /** The places on the page where a result can be shown. */
 type Section = "locking" | "password" | "key" | "passkey";
 
@@ -26,11 +28,13 @@ async function showSettings(done?: { section: Section; message: string }): Promi
   // A finished change is not an interrupted one, even if the vault is locked right now.
   if (done) underWay = false;
   const state = await askBackground("state", {});
-  const { vault, autoLockMinutes, hasPassword, passkey, workbench } = state;
+  const { vault, autoLockMinutes, hasPassword, passkey, workbench, clearsClipboard } = state;
   const isOpen = !hasPassword && !passkey;
   const backup = vault === "unlocked" ? (await askBackground("view", {})).backup : null;
   const system = await passkeySystem();
   const name = await passkeyName();
+  // It can be taken away in Chrome.
+  const mayClear = await chrome.permissions.contains(CLIPBOARD);
   // The page asks for the password then, and must not be replaced.
   if (!backup) return;
   const interrupted = underWay;
@@ -100,6 +104,7 @@ async function showSettings(done?: { section: Section; message: string }): Promi
           }),
         ),
       ),
+      section(words.clipboard.title, ...clipboardSwitch(clearsClipboard && mayClear)),
       section(text.workbench.title, ...workbenchSwitch(workbench)),
       section(
         words.password.title,
@@ -160,8 +165,31 @@ function backupSection({ missing, checkedAt }: VaultView["backup"]): Node[] {
   ];
 }
 
-function workbenchSwitch(isOn: boolean): Node[] {
-  const own = text.workbench;
+const workbenchSwitch = (isOn: boolean): Node[] =>
+  switchWith(isOn, text.workbench, async (on) => {
+    await askBackground("setWorkbench", { on });
+    return "";
+  });
+
+const clipboardSwitch = (isOn: boolean): Node[] =>
+  switchWith(isOn, words.clipboard, async (on) => {
+    // First, because Chrome asks only right after a click.
+    const mayClear =
+      !on ||
+      (await chrome.permissions.contains(CLIPBOARD)) ||
+      (await chrome.permissions.request(CLIPBOARD));
+    if (!mayClear) return words.clipboard.refused;
+    await askBackground("setClearsClipboard", { on });
+    if (!on) await chrome.permissions.remove(CLIPBOARD);
+    return "";
+  });
+
+/** `change` answers with a problem, or with nothing if all went well. */
+function switchWith(
+  isOn: boolean,
+  own: { text: string; on: string; turnedOn: string; turnedOff: string },
+  change: (on: boolean) => Promise<string>,
+): Node[] {
   const box = h("input", { type: "checkbox", checked: isOn });
   const status = h("p", { className: "saved" });
   status.setAttribute("role", "status");
@@ -170,8 +198,9 @@ function workbenchSwitch(isOn: boolean): Node[] {
   box.addEventListener("change", async () => {
     status.textContent = problem.textContent = "";
     try {
-      await askBackground("setWorkbench", { on: box.checked });
-      status.textContent = box.checked ? own.turnedOn : own.turnedOff;
+      problem.textContent = await change(box.checked);
+      if (problem.textContent !== "") box.checked = !box.checked;
+      else status.textContent = box.checked ? own.turnedOn : own.turnedOff;
     } catch (error) {
       box.checked = !box.checked;
       problem.textContent = messageFor(error);

@@ -18,6 +18,7 @@ interface Stored {
   passwordUsedAt?: unknown;
   reminderHiddenFor?: unknown;
   workbench?: unknown;
+  clearsClipboard?: unknown;
 }
 
 /**
@@ -87,6 +88,15 @@ export class DeviceSettings {
 
   async setWorkbench(workbench: boolean): Promise<void> {
     await this.#area.set({ [KEY]: { ...(await this.#read()), workbench } });
+  }
+
+  /** Whether a copied code is to be removed from the clipboard after a while. */
+  async clearsClipboard(): Promise<boolean> {
+    return (await this.#read()).clearsClipboard === true;
+  }
+
+  async setClearsClipboard(clearsClipboard: boolean): Promise<void> {
+    await this.#area.set({ [KEY]: { ...(await this.#read()), clearsClipboard } });
   }
 
   async #read(): Promise<Stored> {

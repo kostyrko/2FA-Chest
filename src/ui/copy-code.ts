@@ -1,3 +1,4 @@
+import { askBackground } from "../shared/messaging";
 import { button, h } from "./dom";
 import { icon } from "./icons";
 import { text } from "./text.en";
@@ -16,6 +17,8 @@ export function copying(current: () => string, onCopied: () => void, onOver: () 
     if (code === "") return;
     await navigator.clipboard.writeText(code);
     heard.textContent = text.code.copied;
+    // If this fails, the code stays in the clipboard, as it does without the setting.
+    askBackground("codeCopied", {}).catch(() => {});
     onCopied();
     clearTimeout(over);
     over = setTimeout(() => {

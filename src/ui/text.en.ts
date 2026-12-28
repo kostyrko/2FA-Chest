@@ -830,6 +830,14 @@ export const text = {
       text: "2FA Chest has no lock, so anyone who gets into this computer can take your codes. Add a password or turn on a passkey to protect them.",
     },
     saved: "Saved.",
+    clipboard: {
+      title: "Copied codes",
+      on: "Clear the clipboard 30 seconds after I copy a code",
+      text: "This also removes anything else that you copied in the meantime. A program that keeps a clipboard history may still have the code. Chrome asks for a permission first.",
+      turnedOn: "The clipboard is cleared 30 seconds after you copy a code.",
+      turnedOff: "Copied codes stay in the clipboard.",
+      refused: "Without the permission, the clipboard can't be cleared.",
+    },
     later: {
       title: "Lock later",
       text: "With more time, someone else at your computer is more likely to find your vault open.",
