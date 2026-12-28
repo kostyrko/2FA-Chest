@@ -797,7 +797,7 @@ export const text = {
       undo: (subject: string) => `Went back to ${subject}`,
     },
     back: "Go back to before this",
-    backLabel: (change: string) => `Go back to before: ${change}`,
+    backLabel: (change: string) => `Go back to before this: ${change}`,
     done: "Your vault is as it was before.",
     changed: "Your vault was changed since. Look at the list again.",
     deletedTitle: "Deleted accounts",
@@ -822,7 +822,7 @@ export const text = {
     locking: "Locking",
     autoLock: "Lock after this time without use",
     minutes: (minutes: number) => (minutes === 1 ? "1 minute" : `${minutes} minutes`),
-    always: "Always locks when your screen locks or Chrome closes.",
+    always: "Always locks when your screen locks, and when you close the last Chrome window.",
     danger:
       "While 2FA Chest is unlocked, anyone at this computer can see and copy your codes, also if you have a password. Choose a short time, and lock it when you leave.",
     open: {
