@@ -23,10 +23,17 @@ import { lookAlikeFor, type OpenPage } from "./open-page";
 const words = text.add;
 type Draft = Omit<NewAccount, "spaceId">;
 
+interface Surroundings {
+  spaceId: string;
+  page: OpenPage | null;
+  workbench: boolean;
+  onDone: () => void;
+}
+
 /** Paste a link or type the details, look at the result, and only then save it. */
 export function addAccount(
   { spaces, accounts: existing }: VaultView,
-  { spaceId, page: open, onDone }: { spaceId: string; page: OpenPage | null; onDone: () => void },
+  { spaceId, page: open, workbench, onDone }: Surroundings,
 ): HTMLElement {
   const page = h("div", { className: "screen" });
   const suggestion = open?.name ?? "";
@@ -171,7 +178,9 @@ export function addAccount(
     const settings = codeSettings("adding", draft);
     const name = field(words.name, inputs.name);
     const secret = field(words.secret, inputs.secret);
-    const advanced = h("details", {}, h("summary", {}, words.advanced), ...settings.fields);
+    const summary = h("summary", {}, words.advanced);
+    // Testers need these often.
+    const advanced = h("details", { open: workbench }, summary, ...settings.fields);
     const form = h(
       "form",
       { noValidate: true },
@@ -211,6 +220,8 @@ export function addAccount(
     const problem = h("p", { className: "error" });
     problem.setAttribute("role", "alert");
     const save = h("button", { type: "submit", className: "primary" }, words.save);
+    const openIt = h("div", { className: "row" });
+    openIt.hidden = true;
     let evenIfDuplicate = false;
 
     const form = h(
@@ -234,6 +245,7 @@ export function addAccount(
           ]),
       h("p", {}, periodSeconds === undefined ? words.checkCounted : words.check),
       problem,
+      openIt,
       save,
     );
     form.addEventListener("submit", async (event) => {
@@ -251,6 +263,10 @@ export function addAccount(
         const { duplicateOf } = reply;
         problem.textContent = words.duplicate(accountLabel(duplicateOf), duplicateOf.space);
         save.textContent = words.saveAnyway;
+        openIt.hidden = false;
+        openIt.replaceChildren(
+          button(words.openExisting, () => openInTab(`account/account.html#${duplicateOf.id}`)),
+        );
         evenIfDuplicate = true;
       } catch (error) {
         const notSaved = error instanceof CommandError && error.code === "not-saved";
@@ -269,8 +285,10 @@ export function addAccount(
 }
 
 /** In a tab, because the popup would close while the user looks for the pictures. */
-async function openImport(): Promise<void> {
-  await chrome.tabs.create({ url: chrome.runtime.getURL("import/import.html") });
+const openImport = () => openInTab("import/import.html");
+
+async function openInTab(path: string): Promise<void> {
+  await chrome.tabs.create({ url: chrome.runtime.getURL(path) });
   window.close();
 }
 

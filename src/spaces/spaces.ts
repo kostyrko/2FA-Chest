@@ -216,12 +216,14 @@ function showEditor(space: Space, view: VaultView): void {
     if (problem.textContent === "") await showList(text.account.saved);
   });
   const isLast = view.spaces.length === 1;
+  const count = accountsIn(view, space).length;
   show(
     ...pageFrame(
       words.editTitle,
       "",
       form,
-      ...(isLast || accountsIn(view, space).length === 0 ? [] : [moveAccounts(space, view)]),
+      ...(count < 2 ? [] : [offerOrder(space, view)]),
+      ...(isLast || count === 0 ? [] : [moveAccounts(space, view)]),
       h(
         "div",
         { className: "end row" },
@@ -232,6 +234,99 @@ function showEditor(space: Space, view: VaultView): void {
     ),
   );
   fields.input.focus();
+}
+
+const offerOrder = (space: Space, view: VaultView) =>
+  h(
+    "section",
+    {},
+    h("h2", {}, words.order.title),
+    h("p", {}, words.order.about),
+    h(
+      "div",
+      { className: "row" },
+      button(words.order.change, () => showOrder(space, view)),
+    ),
+  );
+
+/** Saved in one step, because each saved change takes the place of one that can be undone. */
+function showOrder(space: Space, view: VaultView): void {
+  const own = words.order;
+  const accounts = accountsIn(view, space);
+  const problem = alertLine();
+  const list = h("ul", { className: "spaces" });
+  const heard = h("p", { className: "only-heard" });
+  heard.setAttribute("role", "status");
+
+  const draw = () => {
+    const items = accounts.map((account, index) => {
+      const label = accountLabel(account);
+      const arrow = (to: number, name: string, symbol: "up" | "down") => {
+        const move = button(
+          "",
+          () => {
+            accounts.splice(to, 0, ...accounts.splice(index, 1));
+            draw();
+            heard.textContent = own.place(label, to + 1, accounts.length);
+            // The same arrow again, or the other one at the end of the list.
+            const arrows = [...(list.children[to]?.querySelectorAll("button") ?? [])];
+            const same = arrows[symbol === "up" ? 0 : 1];
+            (same?.disabled ? arrows.find((each) => !each.disabled) : same)?.focus();
+          },
+          "secondary square",
+        );
+        move.append(icon(symbol));
+        move.title = name;
+        move.setAttribute("aria-label", name);
+        move.disabled = accounts[to]?.pinned !== account.pinned;
+        return move;
+      };
+      return h(
+        "li",
+        {},
+        h("div", { className: "who" }, h("strong", {}, label)),
+        ...(account.pinned ? [h("span", { className: "quiet" }, own.isPinned)] : []),
+        arrow(index - 1, words.up(label), "up"),
+        arrow(index + 1, words.down(label), "down"),
+      );
+    });
+    list.replaceChildren(...items);
+  };
+  draw();
+  const save = button(
+    own.save,
+    async () => {
+      save.disabled = true;
+      try {
+        const ids = accounts.map(({ id }) => id);
+        const order = { kind: "order-accounts", id: space.id, accounts: ids } as const;
+        await askBackground("changeSpaces", { change: order });
+        await showList(own.saved);
+      } catch (error) {
+        const isOld = error instanceof CommandError && error.code === "invalid";
+        problem.textContent = isOld ? own.changed : messageFor(error);
+        save.disabled = false;
+      }
+    },
+    "primary",
+  );
+  const isSplit = new Set(accounts.map(({ pinned }) => pinned)).size > 1;
+  show(
+    ...pageFrame(
+      own.title,
+      view.spaces.length > 1 ? space.name : "",
+      h("p", {}, own.about, ...(isSplit ? [` ${own.pinned}`] : [])),
+      list,
+      heard,
+      problem,
+      h(
+        "div",
+        { className: "row" },
+        save,
+        button(text.ask.back, () => showEditor(space, view)),
+      ),
+    ),
+  );
 }
 
 function moveAccounts(space: Space, view: VaultView): HTMLElement {

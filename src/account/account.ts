@@ -155,7 +155,8 @@ function showEditor(
     h("label", { className: "check" }, pinned, words.pinned),
     h(
       "details",
-      {},
+      // Testers change these often.
+      { open: labelled !== null },
       h("summary", {}, words.codeSettings),
       h("div", { className: "settings" }, ...settings.fields),
       hint,

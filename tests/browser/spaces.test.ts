@@ -122,3 +122,21 @@ test("rename a space, and delete one with or without its accounts", async ({
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await expect(page.locator(".spaces .who")).toHaveText(["Work0 accounts", "Project2 accounts"]);
 });
+
+test("change the order of accounts, in one step", async ({ context, extensionId }) => {
+  const { page, openPopup } = await openSpaces(context, extensionId);
+  await page.getByRole("button", { name: "Edit Personal" }).click();
+  await page.getByRole("button", { name: "Change the order" }).click();
+  const names = page.locator(".spaces strong");
+  await expect(names).toHaveText(["Tracker, me", "Bank, me"]);
+  await expect(page.getByRole("button", { name: "Move Tracker, me up" })).toBeDisabled();
+  await page.getByRole("button", { name: "Move Tracker, me down" }).click();
+  await expect(names).toHaveText(["Bank, me", "Tracker, me"]);
+  await expect(page.getByText("Tracker, me is now 2 of 2")).toBeAttached();
+  // The keyboard stays on the account that moved.
+  await expect(page.getByRole("button", { name: "Move Tracker, me up" })).toBeFocused();
+  await page.getByRole("button", { name: "Save the order" }).click();
+  await expect(page.getByText("The order was saved.")).toBeVisible();
+  const popup = await openPopup();
+  await expect(popup.locator(".accounts li strong")).toHaveText(["Bank", "Tracker"]);
+});

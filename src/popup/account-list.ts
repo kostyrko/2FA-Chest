@@ -32,7 +32,7 @@ interface Shown {
 interface Surroundings {
   /** The open website, if there is one. */
   site: (OpenPage & { lookAlike: LookAlike | null }) | null;
-  onAdd: (spaceId: string) => void;
+  onAdd: (spaceId: string) => Promise<void>;
   onTest: (account: AccountView) => void;
   onAllow: () => void;
 }

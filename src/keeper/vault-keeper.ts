@@ -4,6 +4,7 @@ import {
   changeAccount,
   checkLabels,
   checkNewAccount,
+  inOrder,
   type Labels,
   type VaultData,
 } from "../core/account";
@@ -353,7 +354,7 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const same = data.accounts.find(({ secret }) => secret === account.secret);
     if (same && request.evenIfDuplicate !== true) {
       const space = data.spaces.find(({ id }) => id === same.spaceId)?.name ?? "";
-      return { duplicateOf: { issuer: same.issuer, name: same.name, space } };
+      return { duplicateOf: { id: same.id, issuer: same.issuer, name: same.name, space } };
     }
     const id = crypto.randomUUID();
     const added: Account = {
@@ -436,7 +437,8 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     const { data, subject } = changeSpaces(before, change, () => crypto.randomUUID());
     if (JSON.stringify(data) === JSON.stringify(before)) return { changed: false };
     const { kind } = change;
-    const action = kind === "move-accounts" ? kind : (`${kind}-space` as const);
+    const isOfAccounts = kind === "move-accounts" || kind === "order-accounts";
+    const action = isOfAccounts ? kind : (`${kind}-space` as const);
     unlocked.pending = { vault: this.#version(action, subject, data) };
     return { changed: true };
   };
@@ -990,10 +992,6 @@ function find(data: VaultData, id: string): Account {
   if (!account) throw new CommandError("not-found");
   return account;
 }
-
-/** Pinned accounts first, and then the newest. */
-const inOrder = (accounts: Account[]) =>
-  accounts.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.order - a.order);
 
 /** How long a copied code stays in the clipboard, if the user wants it cleared. */
 const CLIPBOARD_TIME = 30_000;

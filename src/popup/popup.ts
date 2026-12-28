@@ -31,7 +31,10 @@ const openList = async (): Promise<void> => {
   if (testing && (await askBackground("state", {})).workbench) return test(testing);
   const list = await accountList(view, {
     site: page && { ...page, lookAlike },
-    onAdd: (spaceId) => show(addAccount(view, { spaceId, page, onDone: openList })),
+    onAdd: async (spaceId) => {
+      const { workbench } = await askBackground("state", {});
+      show(addAccount(view, { spaceId, page, workbench, onDone: openList }));
+    },
     onTest: (account) => void test(account),
     onAllow: () => page && show(allowSite(view, page, openList)),
   });

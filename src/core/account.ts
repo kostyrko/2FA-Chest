@@ -38,6 +38,10 @@ export type NewAccount = Pick<
 export const accountLabel = ({ issuer, name }: { issuer: string; name: string }) =>
   [issuer, name].filter(Boolean).join(", ");
 
+/** Pinned accounts first, and then the newest, unless the user chose another order. */
+export const inOrder = <T extends Pick<Account, "pinned" | "order">>(accounts: T[]): T[] =>
+  accounts.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.order - a.order);
+
 export const LABELS = ["environment", "role"] as const;
 export type Labels = Pick<Account, (typeof LABELS)[number]>;
 export const LONGEST_LABEL = 30;

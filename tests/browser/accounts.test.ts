@@ -62,6 +62,15 @@ test("add by link, copy the code, search, and warn about a duplicate", async ({
 
   await addByLink(page, link("Second"));
   await expect(page.getByText("already in your vault: GitHub, mikolaj, in Personal")).toBeVisible();
+  const opening = context.waitForEvent("page");
+  await page.evaluate(() => {
+    // The real popup closes, but this is the only page of the test.
+    window.close = () => {};
+  });
+  await page.getByRole("button", { name: "Open it" }).click();
+  const editor = await opening;
+  await expect(editor.getByLabel("Site or company")).toHaveValue("GitHub");
+  await editor.close();
   await page.getByRole("button", { name: "Add it anyway" }).click();
   await expect(page.locator(".accounts li strong")).toHaveText(["Second", "GitHub"]);
 

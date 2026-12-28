@@ -57,6 +57,8 @@ test("Workbench adds labels and a filter, and turning it off loses nothing", asy
   await page.getByRole("button", { name: "Edit Shop login, buyer-02" }).click();
   const editor = await opening;
   await expect(editor.getByLabel("Environment")).toHaveValue("Production");
+  // Testers need these often, so nothing has to be opened first.
+  await expect(editor.getByLabel("Hash")).toBeVisible();
   await editor.getByLabel("Environment").fill("Pre-release");
   await editor.getByLabel("Role").fill("");
   await editor.getByRole("button", { name: "Save changes" }).click();
