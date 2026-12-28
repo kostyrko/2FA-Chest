@@ -26,3 +26,5 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run test:browser
+      # The SHA-256 in the log is the one to compare a store package with (see docs/releasing.md).
+      - run: npm run package
