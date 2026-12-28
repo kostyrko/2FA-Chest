@@ -45,4 +45,4 @@ The use of information received from Google APIs will adhere to the [Chrome Web 
 
 ## Questions and changes
 
-Ask in an issue on this repository, without real codes or secrets. For a security problem, see [SECURITY.md](SECURITY.md). Changes to this page are visible in its history.
+Write to <mkostyrko+2fachest@gmail.com>, without real codes or secrets. For a security problem, see [SECURITY.md](SECURITY.md). Changes to this page are visible in its history.

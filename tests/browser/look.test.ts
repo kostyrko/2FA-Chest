@@ -50,4 +50,6 @@ test("the chosen look applies to every page, and About says what this is", async
   await expect((await opening).getByText("MIT").first()).toBeVisible();
   const report = page.getByRole("link", { name: "Report a security problem" });
   await expect(report).toHaveAttribute("href", "https://github.com/kostyrko/2FA-Chest/security");
+  const contact = page.getByRole("link", { name: "Write to us" });
+  await expect(contact).toHaveAttribute("href", /^mailto:/);
 });

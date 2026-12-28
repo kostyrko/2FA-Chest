@@ -857,6 +857,7 @@ export const text = {
       licence: "Licence (MIT)",
       notices: "Included code and its licences",
       security: "Report a security problem",
+      contact: "Write to us",
       securityText:
         "Found a security problem? Please report it privately, and never send real codes, secrets or vault files.",
     },
