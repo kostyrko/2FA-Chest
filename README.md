@@ -6,6 +6,8 @@ Make a backup, and keep another way into each account, such as the site's own re
 
 The only official copy is [2FA Chest in the Chrome Web Store](https://chromewebstore.google.com/detail/mcklflndjlnlmgfdjafbbofdoljddnoj). The link works once Google has approved the first version. A vault does not carry over from a copy that you built yourself, so move it with a backup file.
 
+Its website, <https://kostyrko.github.io/2FA-Chest/>, shows what it solves and how to use it.
+
 ## Develop
 
 Needs Node 22 or later.
@@ -44,6 +46,7 @@ To try it, open `chrome://extensions`, turn on Developer mode, choose "Load unpa
 | `src/vault`      | Encryption and safe saving                           |
 | `tests`          | Unit tests and browser tests                         |
 | `test-login`     | A login page with mistakes that can be switched on   |
+| `site`           | The website, published from `main` by GitHub Pages   |
 | `trials`         | Experiments that answer one technical question each  |
 | `docs`           | Backup format, security review, releasing            |
 | `docs/decisions` | Technical decisions and their reasons                |
