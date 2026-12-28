@@ -22,6 +22,17 @@
   --on-latch: #1b1503;
 }
 
+/* Only on screen, because paper is always light. */
+@media screen {
+  :root[data-look="light"] {
+    color-scheme: light;
+  }
+
+  :root[data-look="dark"] {
+    color-scheme: dark;
+  }
+}
+
 * {
   box-sizing: border-box;
 }

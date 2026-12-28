@@ -831,6 +831,21 @@ export const text = {
       text: "2FA Chest has no lock, so anyone who gets into this computer can take your codes. Add a password or turn on a passkey to protect them.",
     },
     saved: "Saved.",
+    look: {
+      title: "Look",
+      field: "Light or dark",
+      choices: { system: "Same as the computer", light: "Light", dark: "Dark" },
+    },
+    about: {
+      title: "About 2FA Chest",
+      version: (version: string) => `Version ${version}`,
+      source: "Source code",
+      licence: "Licence (MIT)",
+      notices: "Included code and its licences",
+      security: "Report a security problem",
+      securityText:
+        "Found a security problem? Please report it privately, and never send real codes, secrets or vault files.",
+    },
     clipboard: {
       title: "Copied codes",
       on: "Clear the clipboard 30 seconds after I copy a code",

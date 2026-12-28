@@ -140,6 +140,8 @@ async function showSettings(done?: { section: Section; message: string }): Promi
         : []),
       // Without any lock, there is nothing to recover.
       ...(isOpen ? [] : [section(words.key.title, ...keySection(state, saved("key")))]),
+      section(words.look.title, lookChoice()),
+      section(words.about.title, ...about()),
     ),
   );
 }
@@ -162,6 +164,46 @@ function backupSection({ missing, checkedAt }: VaultView["backup"]): Node[] {
       button(own.check, open("backup.html?check")),
       button(own.restore, open("restore.html")),
     ),
+  ];
+}
+
+/** `public/look.js` applies it, on every page before the page is drawn. */
+function lookChoice(): Node {
+  const { choices, field } = words.look;
+  const root = document.documentElement;
+  const now = root.dataset.look ?? "system";
+  const options = Object.entries(choices).map(([value, name]) =>
+    h("option", { value, selected: value === now }, name),
+  );
+  const choice = h("select", {}, ...options);
+  choice.addEventListener("change", () => {
+    if (choice.value === "system") {
+      localStorage.removeItem("look");
+      delete root.dataset.look;
+    } else {
+      localStorage.setItem("look", choice.value);
+      root.dataset.look = choice.value;
+    }
+  });
+  return h("label", { className: "field" }, field, choice);
+}
+
+function about(): Node[] {
+  const own = words.about;
+  const link = (name: string, href: string) =>
+    h("a", { href, target: "_blank", rel: "noreferrer" }, name);
+  const source = "https://github.com/kostyrko/2FA-Chest";
+  return [
+    h("p", {}, own.version(chrome.runtime.getManifest().version)),
+    h(
+      "div",
+      { className: "links" },
+      link(own.source, source),
+      link(own.licence, `${source}/blob/main/LICENSE`),
+      link(own.notices, chrome.runtime.getURL("THIRD-PARTY-NOTICES.txt")),
+    ),
+    h("p", {}, own.securityText),
+    h("div", { className: "links" }, link(own.security, `${source}/security`)),
   ];
 }
 

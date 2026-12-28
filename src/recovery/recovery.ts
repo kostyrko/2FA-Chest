@@ -149,6 +149,7 @@ function startAgain(onBack: () => void): void {
     confirm.disabled = true;
     try {
       await askBackground("startAgain", {});
+      localStorage.clear();
       location.href = chrome.runtime.getURL("setup/setup.html");
     } catch (error) {
       const isOpen = error instanceof CommandError && error.code === "invalid";
