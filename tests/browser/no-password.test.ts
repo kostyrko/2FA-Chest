@@ -34,7 +34,7 @@ test("use it without a lock after the warning, then add a password", async ({
   await page.getByLabel(/^I understand/).check();
   await go.click();
   await expect(page.getByRole("heading", { name: "Your vault is ready" })).toBeVisible();
-  await expect(page.getByText("This is an early version.")).toBeVisible();
+  await expect(page.getByText("keep another way into each of them")).toBeVisible();
 
   await openPage(page, extensionId, "popup/popup.html");
   await expect(page.getByText("No accounts yet.")).toBeVisible();
@@ -76,7 +76,7 @@ test("Touch ID alone, with a recovery key as the way back", async ({ context, ex
   await storeKey(page, "Continue");
   await page.getByRole("button", { name: "Create the vault" }).click();
   await expect(page.getByRole("heading", { name: "Your vault is ready" })).toBeVisible();
-  await expect(page.getByText("This is an early version.")).toBeVisible();
+  await expect(page.getByText("keep another way into each of them")).toBeVisible();
 
   await openPage(page, extensionId, "settings/settings.html");
   await expect(page.getByRole("heading", { name: "Settings" })).toBeVisible();

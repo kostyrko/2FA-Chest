@@ -2,7 +2,7 @@
 
 ## 0.1.0, not yet published
 
-The first public version. It is an early one: make a backup, and keep another way into each account.
+The first public version.
 
 - Codes with a countdown. Copy one with a click, or fill it in on a site that you allowed.
 - Warnings about addresses that imitate one of your sites.

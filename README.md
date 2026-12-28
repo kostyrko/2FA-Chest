@@ -2,7 +2,7 @@
 
 A Chrome extension that keeps two-step login codes in an encrypted vault and fills them only on the right site. Workbench, a mode for testers, adds checks for how a login handles expired, early and reused codes.
 
-**Status: early version.** Its security has not been reviewed independently yet, and most of its tests are automatic. Make a backup, and keep another way into each account.
+Make a backup, and keep another way into each account, such as the site's own recovery codes. The security has not been reviewed independently yet. [What was checked](docs/security-review.md) is written down.
 
 The only official copy is [2FA Chest in the Chrome Web Store](https://chromewebstore.google.com/detail/mcklflndjlnlmgfdjafbbofdoljddnoj). The link works once Google has approved the first version. A vault does not carry over from a copy that you built yourself, so move it with a backup file.
 
