@@ -143,7 +143,6 @@ test("no page has a problem that an automatic check can find", async ({ context,
   await check("secret");
   for (const [path, seen] of [
     ["settings/settings.html", "Workbench"],
-    ["spaces/spaces.html", "Work"],
     ["backup/backup.html", "Back up"],
     ["backup/restore.html", "Restore"],
     ["undo/undo.html", "Earlier versions"],
@@ -152,6 +151,11 @@ test("no page has a problem that an automatic check can find", async ({ context,
   ] as const) {
     await open(path, seen);
   }
+  await open("spaces/spaces.html", "Work");
+  await click("Edit Personal");
+  await click("Change the order");
+  await expect(page.getByText("Order of accounts")).toBeVisible();
+  await check("order of accounts");
   await ask("lock", {});
   await open("popup/popup.html", "2FA Chest is locked");
   await open("recovery/recovery.html", "Enter the key");

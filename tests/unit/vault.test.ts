@@ -254,11 +254,11 @@ test("a change that could not be saved is not shown", async () => {
 test("the same secret is added twice only if the user insists, and the newest comes first", async () => {
   const { service } = extension;
   await service.setup({ password: PASSWORD });
-  await extension.add();
+  const first = await extension.add();
   const spaceId = (await service.view({})).spaces[0]?.id ?? "";
   const account = { ...newAccount(spaceId), issuer: "Second" };
   expect(await service.addAccount({ account })).toEqual({
-    duplicateOf: { issuer: "Zebra Bank", name: "tester-one", space: "Personal" },
+    duplicateOf: { id: first, issuer: "Zebra Bank", name: "tester-one", space: "Personal" },
   });
   expect((await service.view({})).accounts).toHaveLength(1);
   await service.addAccount({ account, evenIfDuplicate: true });
@@ -933,6 +933,36 @@ describe("spaces", () => {
     // Nothing but the space has changed on the way.
     expect((await view()).accounts).toEqual(before);
     expect(await names()).toEqual(["Personal"]);
+  });
+
+  test("accounts are put in another order, with pinned ones first", async () => {
+    const { service, area } = extension;
+    const ids: string[] = [];
+    for (let index = 0; index < 5; index++) ids.push(await extension.add());
+    const [a = "", b = "", other = "", c = "", pinned = ""] = ids;
+    await change({ kind: "move-accounts", accounts: [other], to: work });
+    await service.editAccount({ id: pinned, changes: { pinned: true } });
+    const listed = async () => (await view()).accounts.map(({ id }) => id);
+    expect(await listed()).toEqual([pinned, c, other, b, a]);
+    const { missing } = (await view()).backup;
+
+    await change({ kind: "order-accounts", id: personal, accounts: [a, pinned, c, b] });
+    // The account of the other space keeps its place in the list of all spaces.
+    expect(await listed()).toEqual([pinned, a, other, c, b]);
+    expect((await view()).backup.missing).toBe(missing);
+    const { writes } = area;
+    await change({ kind: "order-accounts", id: personal, accounts: [pinned, a, c, b] });
+    expect(area.writes).toBe(writes);
+    // Made in another tab with an older list, or not a list of this space at all.
+    for (const accounts of [[pinned, a, c], [pinned, a, c, c], [pinned, a, c, other], []]) {
+      expect(await codeOf(change({ kind: "order-accounts", id: personal, accounts }))).toBe(
+        "invalid",
+      );
+    }
+    const newest = await extension.add();
+    expect(await listed()).toEqual([pinned, newest, a, other, c, b]);
+    await service.editAccount({ id: pinned, changes: { pinned: false } });
+    expect((await listed())[0]).not.toBe(b);
   });
 
   test("deleting a space with its accounts leaves the others alone", async () => {

@@ -191,6 +191,7 @@ export const text = {
     check: "Check that the site accepts this code before you close its setup page.",
     save: "Save",
     saveAnyway: "Add it anyway",
+    openExisting: "Open it",
     duplicate: (account: string, space: string) =>
       `This secret is already in your vault: ${account}, in ${space}.`,
     problems: {
@@ -361,7 +362,7 @@ export const text = {
   spaces: {
     title: "Spaces",
     about:
-      "Spaces keep accounts apart, such as personal and work. With two or more, you switch between them at the top of the popup. One password opens them all.",
+      "Spaces keep accounts apart, such as personal and work. With two or more, you switch between them at the top of the popup. One password opens them all. You can also change the order of the accounts in a space.",
     count: (accounts: number) => (accounts === 1 ? "1 account" : `${accounts} accounts`),
     add: "New space",
     create: "Create space",
@@ -376,6 +377,18 @@ export const text = {
     editTitle: "Edit space",
     up: (name: string) => `Move ${name} up`,
     down: (name: string) => `Move ${name} down`,
+    order: {
+      title: "Order of accounts",
+      about: "The popup lists the accounts in this order.",
+      pinned: "Pinned accounts always come first.",
+      isPinned: "Pinned",
+      place: (account: string, place: number, all: number) =>
+        `${account} is now ${place} of ${all}`,
+      change: "Change the order",
+      save: "Save the order",
+      saved: "The order was saved.",
+      changed: "The accounts changed in another tab. Open this page again to see them.",
+    },
     moveTitle: "Move accounts",
     moveTo: "Move to",
     move: "Move",
@@ -788,6 +801,7 @@ export const text = {
       "edit-account": (subject: string) => `Changed ${subject}`,
       "delete-account": (subject: string) => `Deleted ${subject}`,
       "move-accounts": (subject: string) => `Moved accounts to ${subject}`,
+      "order-accounts": (subject: string) => `Changed the order of accounts in ${subject}`,
       "add-space": (subject: string) => `Created the space ${subject}`,
       "edit-space": (subject: string) => `Changed the space ${subject}`,
       "order-space": (subject: string) => `Moved the space ${subject}`,

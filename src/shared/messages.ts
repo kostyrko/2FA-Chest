@@ -77,7 +77,7 @@ export interface CodesRequest {
 }
 
 export type AddReply =
-  { added: string } | { duplicateOf: { issuer: string; name: string; space: string } };
+  { added: string } | { duplicateOf: { id: string; issuer: string; name: string; space: string } };
 
 export interface RescueView {
   /** False if there is no earlier version, or no way to open one. */
@@ -231,6 +231,7 @@ export type VaultAction =
   | "edit-account"
   | "delete-account"
   | "move-accounts"
+  | "order-accounts"
   | "add-space"
   | "edit-space"
   | "order-space"
