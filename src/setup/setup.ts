@@ -131,7 +131,7 @@ const ready = (...more: string[]) =>
   showStep(
     words.done.title,
     "",
-    ...[words.done.text, ...more].map((message) => h("p", {}, message)),
+    ...[words.done.text, words.done.keep, ...more].map((message) => h("p", {}, message)),
     h("p", { className: "end" }, words.done.restore),
     h(
       "div",

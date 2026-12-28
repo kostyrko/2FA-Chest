@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "2FA Chest: Authenticator",
   "short_name": "2FA Chest",
-  "version": "0.0.1",
+  "version": "0.1.0",
   "description": "Keeps your 2FA codes in an encrypted vault and fills them only on the right site.",
   "minimum_chrome_version": "150",
   "icons": {
