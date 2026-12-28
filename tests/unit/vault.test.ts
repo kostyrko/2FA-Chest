@@ -6,6 +6,7 @@ import { type TotpSettings, totp } from "../../src/core/otp";
 import { newRecoveryKey, readRecoveryKey } from "../../src/core/recovery-key";
 import { SPACE_COLORS, type SpaceChange } from "../../src/core/spaces";
 import { errorCode } from "../../src/shared/errors";
+import type { SetupRequest } from "../../src/shared/messages";
 import { openBackupFile } from "../../src/vault/backup-file";
 import { backupKeyFrom } from "../../src/vault/encryption";
 import { SafeStorage } from "../../src/vault/safe-storage";
@@ -106,6 +107,103 @@ test("a second setup never replaces a vault", async () => {
   expect(await codeOf(service.setup({ password: "another password" }))).toBe("damaged");
   expect(area.data).toEqual(damaged);
   expect(before).not.toEqual(damaged);
+});
+
+describe("a vault that can't be read or opened", () => {
+  const names = async () =>
+    (await extension.service.view({})).accounts.map(({ name }) => name).sort();
+  /** Three saved versions with an account, the newest two of which are unreadable. */
+  const damage = async (locks: SetupRequest) => {
+    const { service, area } = extension;
+    await service.setup(locks);
+    const id = await extension.add();
+    await service.editAccount({ id, changes: { name: "second" } });
+    await service.editAccount({ id, changes: { name: "third" } });
+    await service.lock({});
+    const { current, undo } = area.data.pointer as {
+      current: Record<string, number>;
+      undo: number[];
+    };
+    delete area.data[`record:vault:${current.vault}`];
+    const record = area.data[`record:vault:${undo[0]}`] as { data: string };
+    record.data = `AAAA${record.data.slice(4)}`;
+    return id;
+  };
+
+  test("goes back to the newest version that can be read, with the password", async () => {
+    const { service, area } = extension;
+    await damage({ password: PASSWORD });
+    expect(await service.state({})).toMatchObject({ vault: "damaged" });
+    expect(await service.rescueView({})).toMatchObject({ canGoBack: true, hasPassword: true });
+    const before = structuredClone(area.data.pointer);
+    expect(await codeOf(service.rescue({ password: "not the password" }))).toBe("wrong-password");
+    expect(await codeOf(service.rescue({}))).not.toBe("");
+    expect(area.data.pointer).toEqual(before);
+    expect(await service.rescue({ password: PASSWORD })).toEqual({ isEarlier: true });
+    expect(await names()).toEqual(["tester-one"]);
+    await extension.add();
+    await service.lock({});
+    await service.unlock({ password: PASSWORD });
+    expect(await names()).toHaveLength(2);
+    expect(await service.rescue({ password: PASSWORD })).toEqual({ isEarlier: false });
+  });
+
+  test("goes back without a password if there is none", async () => {
+    await damage({ noLocks: true });
+    expect(await extension.service.rescue({})).toEqual({ isEarlier: true });
+    expect(await names()).toEqual(["tester-one"]);
+  });
+
+  test("changes nothing if no version can be read, and wrong passwords still wait", async () => {
+    const { service, area } = extension;
+    await damage({ password: PASSWORD });
+    for (const key of Object.keys(area.data)) {
+      if (key.startsWith("record:vault:")) delete area.data[key];
+    }
+    const before = structuredClone(area.data);
+    expect(await codeOf(service.rescue({ password: PASSWORD }))).toBe("damaged");
+    expect(area.data).toEqual(before);
+    delete area.data["record:header:1"];
+    expect(await service.rescueView({})).toMatchObject({ canGoBack: false });
+  });
+
+  test("wrong passwords make the next attempt wait here too", async () => {
+    const { service } = extension;
+    await damage({ password: PASSWORD });
+    for (let attempt = 0; attempt < 3; attempt++) await codeOf(service.rescue({ password: "no" }));
+    expect(await codeOf(service.rescue({ password: PASSWORD }))).toBe("wait");
+    expect((await service.state({})).waitUntil).not.toBeNull();
+  });
+
+  test("can be deleted to start again, but not while it is open", async () => {
+    const { service, area } = extension;
+    await service.setup({ password: PASSWORD });
+    await extension.add();
+    await service.setWorkbench({ on: true });
+    const before = structuredClone(area.data);
+    expect(await codeOf(service.startAgain({}))).toBe("invalid");
+    expect(area.data).toEqual(before);
+    await service.lock({});
+    // Stopping halfway never looks like an empty vault while records are left.
+    area.onWrite = () => {
+      delete area.data.pointer;
+      throw new Error("closed");
+    };
+    expect(await codeOf(service.startAgain({}))).not.toBe("");
+    expect(await service.state({})).toMatchObject({ vault: "damaged" });
+    area.onWrite = (_, apply) => apply();
+    await service.startAgain({});
+    expect(area.data).toEqual({});
+    expect(await service.state({})).toMatchObject({ vault: "none", workbench: false });
+    await service.setup({ password: "another password" });
+    expect(await names()).toEqual([]);
+  });
+
+  test("can be deleted when it is damaged", async () => {
+    await damage({ password: PASSWORD });
+    await extension.service.startAgain({});
+    expect(extension.area.data).toEqual({});
+  });
 });
 
 test("a setup that could not be saved leaves nothing unlocked", async () => {

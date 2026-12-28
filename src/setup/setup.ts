@@ -152,5 +152,6 @@ const ready = (...more: string[]) =>
 
 const { vault } = await askBackground("state", {});
 if (vault === "none") start();
-else if (vault === "damaged") finished(text.damaged.title, text.damaged.text);
+else if (vault === "damaged")
+  location.href = chrome.runtime.getURL("recovery/recovery.html#damaged");
 else finished(text.appName, words.exists);

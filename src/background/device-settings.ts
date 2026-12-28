@@ -99,6 +99,11 @@ export class DeviceSettings {
     await this.#area.set({ [KEY]: { ...(await this.#read()), clearsClipboard } });
   }
 
+  /** For a new start. The waits after wrong passwords belonged to the old vault. */
+  async clear(): Promise<void> {
+    await this.#area.remove([KEY]);
+  }
+
   async #read(): Promise<Stored> {
     const stored = (await this.#area.get([KEY]))[KEY];
     return typeof stored === "object" && stored !== null ? stored : {};

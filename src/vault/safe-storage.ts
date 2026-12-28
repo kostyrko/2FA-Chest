@@ -168,6 +168,33 @@ export class SafeStorage {
     });
   }
 
+  /**
+   * Makes an undo copy the current version again, for when the current one can't be read.
+   * The copy itself is not touched, so this needs no key. Newer versions are dropped.
+   */
+  goBackTo(version: number): Promise<void> {
+    return this.#inTurn(async () => {
+      const before = await this.#pointer();
+      if (!before?.undo.includes(version)) throw new RangeError("There is no such undo copy");
+      await this.#record(UNDOABLE, version);
+      const next: Pointer = {
+        ...before,
+        nextVersion: before.nextVersion + 1,
+        current: { ...before.current, [UNDOABLE]: version },
+        undo: before.undo.filter((older) => older < version),
+      };
+      await this.#switch(before, next, []);
+    });
+  }
+
+  /** Removes everything. If this stops halfway, what is left is reported as damaged. */
+  clear(): Promise<void> {
+    return this.#inTurn(async () => {
+      const keys = Object.keys(await this.#area.get(null));
+      await this.#area.remove(keys.filter((key) => key === POINTER || key.startsWith(RECORD)));
+    });
+  }
+
   /** The one moment of change. What no longer counts is removed after it. */
   async #switch(before: Pointer | undefined, next: Pointer, written: string[]): Promise<void> {
     try {

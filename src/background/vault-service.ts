@@ -1,5 +1,5 @@
 import { AUTO_LOCK_CHOICES } from "../shared/auto-lock";
-import { CommandError } from "../shared/errors";
+import { CommandError, errorCode } from "../shared/errors";
 import type {
   Handlers,
   KeeperCommands,
@@ -81,7 +81,8 @@ export class VaultService implements Handlers<PageCommands> {
     try {
       stored = await this.#stored();
     } catch (error) {
-      if (error instanceof DamagedDataError) return { vault: "damaged", ...closed };
+      if (error instanceof DamagedDataError)
+        return { vault: "damaged", ...closed, waitUntil: await this.#waitUntil() };
       throw error;
     }
     if (!stored) return { vault: "none", ...closed };
@@ -91,7 +92,7 @@ export class VaultService implements Handlers<PageCommands> {
       isUnlocked = await this.#isUnlocked(stored);
     } catch (error) {
       if (error instanceof CommandError && error.code === "damaged") {
-        return { vault: "damaged", ...closed };
+        return { vault: "damaged", ...closed, waitUntil: await this.#waitUntil() };
       }
       throw error;
     }
@@ -208,6 +209,82 @@ export class VaultService implements Handlers<PageCommands> {
       await this.#saveHeader(header, (change) => storage.save([change]));
       await device.setAttempts({ wrong: 0, at: 0 });
       await device.setPasswordUsed();
+      return null;
+    });
+
+  rescueView: Handlers<PageCommands>["rescueView"] = () =>
+    this.#inTurn(async () => {
+      const { storage } = this.#options;
+      try {
+        const header = (await storage.read(HEADER))?.content;
+        if (header === undefined) throw new DamagedDataError("The header is missing");
+        const canGoBack = (await storage.undoVersions()).length > 0;
+        return { canGoBack, hasPassword: hasPassword(header), passkey: passkeyPlace(header) };
+      } catch (error) {
+        if (!(error instanceof DamagedDataError)) throw error;
+        return { canGoBack: false, hasPassword: false, passkey: null };
+      }
+    });
+
+  rescue: Handlers<PageCommands>["rescue"] = ({ password, passkeySecret }) =>
+    this.#inTurn(async () => {
+      const { askKeeper, device, storage } = this.#options;
+      const header = (await storage.read(HEADER))?.content;
+      const current = await storage.read(UNDOABLE).catch(() => undefined);
+      const [counters, history] = [await storage.read(COUNTERS), await storage.read(HISTORY)];
+      const others = {
+        header,
+        counters: counters ? sealedRecord(counters) : null,
+        history: history ? sealedRecord(history) : null,
+        autoLockMinutes: await device.autoLockMinutes(),
+      };
+      const open = async (vault: StoredRecord) => {
+        const stored = { ...others, vault };
+        if (password !== undefined) {
+          await this.#tryPassword(() => askKeeper("unlock", { ...stored, password }));
+        } else if (passkeySecret !== undefined) {
+          await askKeeper("unlockWithPasskey", { ...stored, secret: passkeySecret });
+        } else await askKeeper("open", stored);
+      };
+      const versions = [current?.version, ...(await storage.undoVersions())];
+      for (const version of versions) {
+        if (version === undefined) continue;
+        const isEarlier = version !== current?.version;
+        const record = isEarlier ? await storage.readUndo(version).catch(() => null) : current;
+        if (!record) continue;
+        try {
+          await open(sealedRecord(record));
+        } catch (error) {
+          // Anything else, such as a wrong password, ends the search.
+          if (error instanceof CommandError && error.code === "damaged") continue;
+          throw error;
+        }
+        try {
+          if (isEarlier) await storage.goBackTo(version);
+        } catch (error) {
+          await this.lock({});
+          throw error;
+        }
+        return { isEarlier };
+      }
+      throw new CommandError("damaged");
+    });
+
+  startAgain: Handlers<PageCommands>["startAgain"] = () =>
+    this.#inTurn(async () => {
+      const { askKeeper, device, storage } = this.#options;
+      // Whoever can open the vault has better ways, and should not lose it by mistake.
+      const isOpenNow = await this.#openedVault().then(
+        () => true,
+        (error) => {
+          if (["locked", "damaged"].includes(errorCode(error))) return false;
+          throw error;
+        },
+      );
+      if (isOpenNow) throw new CommandError("invalid");
+      await askKeeper("lock", {});
+      await storage.clear();
+      await device.clear();
       return null;
     });
 

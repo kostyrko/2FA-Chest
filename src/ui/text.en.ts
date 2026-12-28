@@ -114,6 +114,7 @@ export const text = {
       title: "This vault has no recovery key",
       text: "Without a recovery key, only the password opens it. Nobody can reset it, including us.",
     },
+    lost: "I don't have this key",
   },
   unlock: {
     title: "2FA Chest is locked",
@@ -931,6 +932,36 @@ export const text = {
   damaged: {
     title: "Your vault could not be read",
     text: "Nothing was changed or deleted. Don't remove 2FA Chest from Chrome, because that would delete the stored data.",
+    options: "See what you can do",
+    earlier: {
+      title: "Go back to an earlier version",
+      text: "2FA Chest keeps your last ten changes. It looks for the newest version that can still be read. What you changed after that is lost.",
+      go: "Go back",
+      looking: "Looking…",
+      none: "No version of your vault can be read.",
+      done: "Your vault is open again",
+      doneText:
+        "It is an earlier version, so your last change or changes may be missing. Look through your accounts, and then make a new backup.",
+      notNeeded: "Your vault can be read after all. Nothing was changed.",
+    },
+  },
+  startAgain: {
+    title: "Start again",
+    offer:
+      "You can delete this vault and start with a new one. If you have a backup file, you can restore your accounts right after that.",
+    next: "Start again…",
+    warning: "This deletes the vault on this computer for good.",
+    text: "All accounts, earlier versions and the usage history go with it. This can't be undone, not even by us.",
+    backup:
+      "Do you have a backup file? Find the file and its passphrase or recovery key first. You can restore it at the end of setup.",
+    noBackup:
+      "Without a backup, you need another way into each site, such as its recovery codes, and have to set up 2FA there again.",
+    word: "DELETE",
+    field: (word: string) => `Type ${word} to confirm`,
+    mistyped: (word: string) => `Type the word ${word} in capital letters.`,
+    confirm: "Delete the vault",
+    back: "Back",
+    open: "Your vault is open, so nothing was deleted.",
   },
   errors: {
     "not-saved": "Not saved. Your computer may have no space left.",
