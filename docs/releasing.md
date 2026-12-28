@@ -20,6 +20,7 @@ Nothing goes into the Chrome Web Store without Mikolaj's go-ahead.
 5. Load the unpacked zip in a separate Chrome profile that has a vault from the previous version, if there was one. Unlock it, copy a code, and check a backup.
 6. Upload the zip in the store's dashboard. When you submit it for review, turn off automatic publishing, so that you choose the moment. An approved version waits for 30 days at most.
 7. After publishing, tag the commit `v<version>`, and write its SHA-256 into the release on GitHub.
+8. After the first release only: change `data-store` to `open` in the first lines of `site/index.html`. The website then links to the store.
 
 Google writes that most reviews take a few days, and some a few weeks.
 

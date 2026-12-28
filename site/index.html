@@ -1,0 +1,480 @@
+<!doctype html>
+<!-- When Google has published the extension, change data-store to "open". Nothing else is needed. -->
+<html lang="en" data-store="soon">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'"
+    />
+    <title>2FA Chest: login codes, locked in your browser</title>
+    <meta
+      name="description"
+      content="A free, open-source Chrome extension that keeps your 2FA codes in an encrypted vault and fills them only on the right site."
+    />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="theme-color" content="#0f5b41" />
+    <link rel="canonical" href="https://kostyrko.github.io/2FA-Chest/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://kostyrko.github.io/2FA-Chest/" />
+    <meta property="og:title" content="2FA Chest: login codes, locked in your browser" />
+    <meta
+      property="og:description"
+      content="Keeps your 2FA codes in an encrypted vault and fills them only on the right site."
+    />
+    <meta property="og:image" content="https://kostyrko.github.io/2FA-Chest/pictures/banner.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="pictures/icon-32.png" />
+    <link
+      rel="preload"
+      href="font/atkinson-hyperlegible-next.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
+    <link rel="stylesheet" href="site.css" />
+    <script type="module" src="demo.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to the content</a>
+    <header class="lid hero">
+      <div class="wide top">
+        <a class="brand" href="#top" id="top">
+          <svg viewBox="8 12 112 104" aria-hidden="true">
+            <path
+              d="M12 56V48A32 32 0 0 1 44 16H84A32 32 0 0 1 116 48V56ZM47 56V52A17 17 0 0 1 81 52V56Z"
+            />
+            <path
+              d="M12 64H116V92A20 20 0 0 1 96 112H32A20 20 0 0 1 12 92ZM47 64H81V70A17 17 0 0 1 47 70Z"
+            />
+            <rect x="55" y="43" width="18" height="36" rx="9" />
+          </svg>
+          2FA Chest
+        </a>
+        <nav aria-label="On this page">
+          <a href="#problems">What it solves</a>
+          <a href="#how">How to use it</a>
+          <a href="#workbench">For testers</a>
+          <a href="#safety">Safety</a>
+          <a href="https://github.com/kostyrko/2FA-Chest">GitHub</a>
+        </nav>
+      </div>
+
+      <div class="wide pitch">
+        <div class="words">
+          <h1>Your login codes, locked up and one click away</h1>
+          <p>
+            2FA Chest is a Chrome extension for the 6-digit codes that websites ask for when you log
+            in. It keeps them in an encrypted vault on your computer, and fills them only on sites
+            that you allowed.
+          </p>
+          <p class="facts">
+            Free and open source. No account to make, and nothing is sent anywhere.
+          </p>
+        </div>
+
+        <section class="demo" id="demo" aria-label="Demo with an invented account">
+          <div class="window">
+            <div class="tabs">
+              <button type="button" data-page="bank" aria-pressed="true">Your bank</button>
+              <button type="button" data-page="fake" aria-pressed="false">A fake bank</button>
+            </div>
+            <p class="address"><span id="address">https://bank.example</span></p>
+            <div class="page">
+              <p class="site">Bank</p>
+              <p>Enter the code from your authenticator app</p>
+              <div class="boxes" id="boxes" aria-hidden="true">
+                <i></i><i></i><i></i><i></i><i></i><i></i>
+              </div>
+              <p class="log-in" aria-hidden="true">Log in</p>
+              <p id="told" role="status"></p>
+              <button type="button" id="again" hidden>Open 2FA Chest again</button>
+            </div>
+          </div>
+
+          <div class="popup" id="popup">
+            <div data-view="code">
+              <div class="green">
+                <div class="row">
+                  <strong>Personal</strong>
+                  <button type="button" class="on-green" id="lock">
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path
+                        d="M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 8 0v3"
+                      />
+                    </svg>
+                    Lock
+                  </button>
+                </div>
+                <p class="soft">On bank.example</p>
+                <p><strong>Bank</strong> <span class="soft">sam</span></p>
+                <div class="row">
+                  <button type="button" class="code" id="copy" aria-label="Copy the code for Bank">
+                    636 325
+                  </button>
+                  <span class="ring">
+                    <svg viewBox="0 0 40 40" aria-hidden="true">
+                      <circle cx="20" cy="20" r="17" />
+                      <circle cx="20" cy="20" r="17" id="arc" pathLength="1" />
+                    </svg>
+                    <span id="left" aria-hidden="true">24</span>
+                  </span>
+                </div>
+                <div class="catch">
+                  <button type="button" class="latch" id="fill">Fill code</button>
+                </div>
+              </div>
+              <p class="under" id="copied" role="status">Click the code to copy it instead.</p>
+            </div>
+
+            <div data-view="fake" hidden>
+              <div class="warning">
+                <h2 id="not">This is not bank.example</h2>
+                <p class="soft">You are on</p>
+                <p class="url">https://b<mark>&#x430;</mark>nk.example</p>
+                <p class="soft">You allowed</p>
+                <p class="url">https://b<mark>a</mark>nk.example</p>
+                <p>The “&#x430;” comes from the Cyrillic alphabet.</p>
+                <p><strong>Don't type a code or a password here.</strong></p>
+                <button type="button" class="latch" id="close">Close this page</button>
+              </div>
+            </div>
+
+            <div data-view="locked" hidden>
+              <div class="green locked">
+                <svg viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    d="M7 11h10a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2zM8 11V8a4 4 0 0 1 8 0v3"
+                  />
+                </svg>
+                <h2>2FA Chest is locked</h2>
+                <p class="password" aria-hidden="true">••••••••••••••••</p>
+                <div class="catch">
+                  <button type="button" class="latch" id="unlock">Unlock</button>
+                </div>
+              </div>
+              <p class="under">In the real one, this takes your password or Touch ID.</p>
+            </div>
+          </div>
+          <p class="try">Try it: click the buttons, or visit the fake bank.</p>
+        </section>
+      </div>
+
+      <div class="catch main-catch">
+        <a
+          class="latch when-open"
+          href="https://chromewebstore.google.com/detail/mcklflndjlnlmgfdjafbbofdoljddnoj"
+          >Add to Chrome</a
+        >
+        <a class="latch when-soon" href="#how">See how to use it</a>
+      </div>
+    </header>
+
+    <main id="main">
+      <p class="wide soon when-soon">
+        2FA Chest is not in the Chrome Web Store yet. The link to install it will be here once
+        Google has approved it. Until then, you can
+        <a href="https://github.com/kostyrko/2FA-Chest#develop">build it from the code</a>.
+      </p>
+
+      <section class="wide" id="problems">
+        <h2>What it solves</h2>
+        <div class="problems">
+          <article>
+            <div>
+              <h3>Your phone is in the other room</h3>
+              <p>
+                Your codes are in the toolbar of the browser where you log in. Click a code to copy
+                it, or let 2FA Chest fill it in. The countdown beside it shows how long it still
+                works.
+              </p>
+            </div>
+            <div class="piece code" aria-hidden="true">
+              <strong class="digits">474 060</strong
+              ><span class="ring"
+                ><svg aria-hidden="true" viewBox="0 0 40 40">
+                  <circle cx="20" cy="20" r="17" />
+                  <circle class="part" cx="20" cy="20" r="17" pathLength="1" /></svg
+                ><span>22</span></span
+              >
+            </div>
+          </article>
+          <article>
+            <div>
+              <h3>The page looks like your bank, but isn't</h3>
+              <p>
+                Codes are filled only on addresses that you allowed. When you open 2FA Chest on a
+                page whose address imitates one of them, it shows both addresses, marks the
+                difference and fills nothing.
+              </p>
+            </div>
+            <div class="piece urls" aria-hidden="true">
+              <span>https://b<mark>&#x430;</mark>nk.example</span
+              ><span>https://b<mark>a</mark>nk.example</span>
+            </div>
+          </article>
+          <article>
+            <div>
+              <h3>The site says your code is wrong</h3>
+              <p>
+                Type a code that works, for example from your phone. 2FA Chest finds out whether the
+                site uses other settings or your computer's clock is off. It can correct the
+                settings for you.
+              </p>
+            </div>
+            <div class="piece fix" aria-hidden="true">
+              <span>This site uses 8 digits. Your account is set to 6.</span
+              ><b class="mini">Fix it</b>
+            </div>
+          </article>
+          <article>
+            <div>
+              <h3>Your computer breaks, and the codes go with it</h3>
+              <p>
+                Save an encrypted backup file, and 2FA Chest checks that it really opens and matches
+                your vault. The file is made to withstand quantum computers too. For smaller
+                accidents, you can undo your last ten changes.
+              </p>
+            </div>
+            <div class="piece backup" aria-hidden="true">
+              <strong class="good">Backup checked</strong><span>12 of 12 accounts match.</span>
+            </div>
+          </article>
+          <article>
+            <div>
+              <h3>Private and work accounts are in one long list</h3>
+              <p>
+                Put them into spaces, such as Personal, Work and one for each project. One password
+                opens them all, and the search looks everywhere.
+              </p>
+            </div>
+            <div class="piece spaces" aria-hidden="true">
+              <span class="space green-dot">Personal</span><span class="space blue-dot">Work</span
+              ><span class="space violet-dot">Project</span>
+            </div>
+          </article>
+          <article>
+            <div>
+              <h3>You have to test a login, not only use one</h3>
+              <p>
+                Turn on <a href="#workbench">Workbench</a> for codes that are expired, early or
+                already used, and for a report of what the server did with them.
+              </p>
+            </div>
+            <div class="piece test" aria-hidden="true">
+              <strong>Reused</strong><span class="good">Rejected, as expected</span>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="wide" id="how">
+        <h2>How to use it</h2>
+        <ol class="steps">
+          <li>
+            <h3>Lock your chest</h3>
+            <p>
+              Setup opens by itself. Take the suggested passphrase, choose your own password, or use
+              Touch ID. Print the recovery key, in case you forget the password.
+            </p>
+            <div class="tray">
+              <picture>
+                <source srcset="pictures/setup-dark.webp" media="(prefers-color-scheme: dark)" />
+                <img
+                  src="pictures/setup-light.webp"
+                  width="440"
+                  height="560"
+                  loading="lazy"
+                  alt="Setup, step 1 of 3: choose a password, with a suggested passphrase of six words"
+                />
+              </picture>
+            </div>
+          </li>
+          <li>
+            <h3>Add an account</h3>
+            <p>
+              Open the page where a site shows its QR code for 2FA. Click 2FA Chest, then “Add
+              account”, then scan the page. You can also paste the secret, or import from Google
+              Authenticator.
+            </p>
+            <div class="tray">
+              <picture>
+                <source srcset="pictures/scan-dark.webp" media="(prefers-color-scheme: dark)" />
+                <img
+                  src="pictures/scan-light.webp"
+                  width="380"
+                  height="470"
+                  loading="lazy"
+                  alt="Add account, with the button to scan the QR code on this page"
+                />
+              </picture>
+            </div>
+          </li>
+          <li>
+            <h3>Fill in the code</h3>
+            <p>
+              When a site asks for a code, press <kbd>Option</kbd> <kbd>Shift</kbd> <kbd>F</kbd> or
+              click the icon. The account for this site is on top. Click “Fill code”, then log in
+              yourself.
+            </p>
+            <div class="tray">
+              <picture>
+                <source srcset="pictures/fill-dark.webp" media="(prefers-color-scheme: dark)" />
+                <img
+                  src="pictures/fill-light.webp"
+                  width="380"
+                  height="560"
+                  loading="lazy"
+                  alt="The code for bank.example on top with the button Fill code, and other accounts below"
+                />
+              </picture>
+            </div>
+          </li>
+          <li>
+            <h3>Make a backup</h3>
+            <p>
+              Three steps save an encrypted file and check it. Keep it outside this computer, and
+              its passphrase somewhere else. Keep each site's own recovery codes as well.
+            </p>
+            <div class="tray">
+              <picture>
+                <source srcset="pictures/backup-dark.webp" media="(prefers-color-scheme: dark)" />
+                <img
+                  src="pictures/backup-light.webp"
+                  width="440"
+                  height="500"
+                  loading="lazy"
+                  alt="Back up your accounts, step 1 of 3: choose what to back up"
+                />
+              </picture>
+            </div>
+          </li>
+        </ol>
+      </section>
+
+      <section class="lid bench" id="workbench">
+        <div class="wide">
+          <div>
+            <h2>Workbench, for people who test logins</h2>
+            <p>
+              A login has to refuse a code that is too old, and must not take the same code twice.
+              Checking that by hand means watching the clock. Workbench makes the right code at the
+              right moment, tells you what to expect, and notes what you saw.
+            </p>
+            <ul>
+              <li>Eight tests, from an expired code to one sent in its last second</li>
+              <li>Labels for environment and role, such as staging and buyer</li>
+              <li>A report as text or JSON, without secrets or codes</li>
+              <li>
+                A
+                <a href="https://github.com/kostyrko/2FA-Chest#a-login-to-try-it-with"
+                  >practice login</a
+                >
+                with mistakes that you can switch on
+              </li>
+            </ul>
+            <p class="soft">
+              It is off until you turn it on in Settings. Use it only on logins that you are allowed
+              to test.
+            </p>
+          </div>
+          <picture>
+            <source srcset="pictures/tests-dark.webp" media="(prefers-color-scheme: dark)" />
+            <img
+              src="pictures/tests-light.webp"
+              width="380"
+              height="550"
+              loading="lazy"
+              alt="The list of code tests with results, such as Expired: rejected, as expected"
+            />
+          </picture>
+        </div>
+      </section>
+
+      <section class="wide" id="safety">
+        <h2>What it protects, and what it can't</h2>
+        <dl class="states">
+          <div>
+            <dt>Locked, with a password or Touch ID</dt>
+            <dd>
+              Someone who copies your Chrome files can't read your codes without your password, your
+              passkey or your recovery key.
+            </dd>
+          </div>
+          <div>
+            <dt>Unlocked</dt>
+            <dd>
+              Anyone at your computer can see the codes, and harmful software could read them. No
+              extension can fully prevent that. So 2FA Chest locks after 5 minutes without use, when
+              your screen locks and when you close Chrome. You can change the minutes.
+            </dd>
+          </div>
+          <div>
+            <dt>Used without any lock</dt>
+            <dd>Nothing protects your codes. You can choose this, after a clear warning.</dd>
+          </div>
+        </dl>
+        <p class="more">
+          2FA Chest looks at a page only when you open it there, and its own pages can't connect to
+          the internet. Nobody independent has reviewed its security yet. Read
+          <a href="https://github.com/kostyrko/2FA-Chest/blob/main/docs/security-review.md"
+            >what was checked</a
+          >, or <a href="https://github.com/kostyrko/2FA-Chest">read the code</a>.
+        </p>
+      </section>
+
+      <section class="wide" id="questions">
+        <h2>Questions</h2>
+        <details>
+          <summary>Which computers does it run on?</summary>
+          <p>
+            It is made for Chrome on a Mac, version 150 or later. It has not been tested on Windows
+            or Linux yet. Unlocking with Windows Hello is a beta.
+          </p>
+        </details>
+        <details>
+          <summary>Can I move over from Google Authenticator?</summary>
+          <p>
+            Yes. In the app, choose “Transfer accounts” and then “Export accounts”. Take a picture
+            of each QR code, and open the pictures in 2FA Chest. Compare a few codes before you
+            delete anything in the old app, then delete the pictures.
+          </p>
+        </details>
+        <details>
+          <summary>What if I forget my password?</summary>
+          <p>
+            Your recovery key lets you choose a new one. Without that key, nobody can open the
+            vault, including us. That is why each account needs another way in, such as the site's
+            own recovery codes.
+          </p>
+        </details>
+        <details>
+          <summary>Does it sync with my other devices?</summary>
+          <p>
+            No. Everything stays on one computer. A backup file brings your accounts to another one.
+          </p>
+        </details>
+        <details>
+          <summary>What happens if I remove the extension?</summary>
+          <p>Chrome deletes the vault with it. Make a backup first.</p>
+        </details>
+      </section>
+    </main>
+
+    <footer>
+      <div class="wide">
+        <p>2FA Chest is open source under the MIT licence.</p>
+        <nav aria-label="More">
+          <a href="https://github.com/kostyrko/2FA-Chest">Code</a>
+          <a href="https://github.com/kostyrko/2FA-Chest/blob/main/PRIVACY.md">Privacy</a>
+          <a href="https://github.com/kostyrko/2FA-Chest/blob/main/SECURITY.md"
+            >Report a security problem</a
+          >
+          <a href="https://github.com/kostyrko/2FA-Chest/issues">Report a mistake</a>
+          <a href="mailto:mkostyrko+2fachest@gmail.com">Write to us</a>
+        </nav>
+      </div>
+    </footer>
+  </body>
+</html>
