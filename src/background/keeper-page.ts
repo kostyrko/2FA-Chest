@@ -13,9 +13,9 @@ export async function ensureKeeper(): Promise<void> {
   opening ??= chrome.offscreen
     .createDocument({
       url: KEEPER_URL,
-      reasons: [chrome.offscreen.Reason.WORKERS],
+      reasons: [chrome.offscreen.Reason.WORKERS, chrome.offscreen.Reason.CLIPBOARD],
       justification:
-        "Runs the slow password step in a worker and keeps the vault key in memory while unlocked.",
+        "Runs the slow password step in a worker, keeps the vault key in memory while unlocked, and clears a copied code from the clipboard if the user wants that.",
     })
     .finally(() => {
       opening = undefined;

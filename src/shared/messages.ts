@@ -122,6 +122,8 @@ export interface StateView {
   reminderHiddenFor: number;
   /** Whether the tools for testers are shown. */
   workbench: boolean;
+  /** Whether a copied code is removed from the clipboard after a while. */
+  clearsClipboard: boolean;
 }
 
 /** Everything needed to get back in without the old password, so it happens in one step. */
@@ -314,6 +316,9 @@ export interface PageCommands {
   /** Removes a deleted account from the earlier versions as well. */
   removeForGood: { request: { id: string }; reply: null };
   setWorkbench: { request: { on: boolean }; reply: null };
+  setClearsClipboard: { request: { on: boolean }; reply: null };
+  /** Said after every copy of a code. Does nothing unless the user wants the clipboard cleared. */
+  codeCopied: { request: object; reply: null };
   /** Remembered until the next lock, because labels must not be stored unencrypted. */
   setFilter: { request: LabelFilter; reply: null };
   /** Does nothing while the usage history is off. */
@@ -437,6 +442,8 @@ export interface KeeperCommands {
   history: { request: object; reply: HistoryView & { changed: boolean } };
   changeHistory: { request: HistoryChange; reply: null };
   codeTest: { request: TestRequest; reply: RunView };
+  /** Clears the clipboard a while after the last call. Needs no open vault. */
+  clearClipboard: { request: object; reply: null };
   makeBackup: { request: BackupRequest & Proof & { header: unknown }; reply: { file: string } };
   /** If everything matches, the counters record is to be saved, which also holds this. */
   checkBackup: { request: { file: string; passphrase: string }; reply: BackupCheck };

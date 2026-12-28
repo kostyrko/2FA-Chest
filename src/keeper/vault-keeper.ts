@@ -146,6 +146,7 @@ interface Unlocked extends Contents {
 export interface KeeperOptions {
   argon2id: Argon2id;
   onLock: () => void;
+  emptyClipboard?: () => void;
   /** The computer's clock, in milliseconds since 1970. */
   clock?: () => number;
   /** A timer that does not follow changes of the clock. */
@@ -163,9 +164,14 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
   /** Counts locks, so that an unlock still under way when the user locks cannot finish. */
   #locks = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  /** Runs from a copy until the clipboard is cleared. A lock does not stop it. */
+  #clipboard: ReturnType<typeof setTimeout> | undefined;
 
   constructor(options: KeeperOptions) {
-    this.#options = { clock: Date.now, elapsed: () => performance.now(), ...options };
+    this.#options = {
+      ...{ clock: Date.now, elapsed: () => performance.now(), emptyClipboard: () => {} },
+      ...options,
+    };
   }
 
   status = async () => {
@@ -507,6 +513,13 @@ export class VaultKeeper implements Handlers<KeeperCommands> {
     tests.set(id, run);
     unlocked.testing = request.kind === "leave" ? null : id;
     return runView(run, periodSeconds, now);
+  };
+
+  // Here, because the popup is often closed by then and Chrome may stop the service worker.
+  clearClipboard: Handlers<KeeperCommands>["clearClipboard"] = async () => {
+    clearTimeout(this.#clipboard);
+    this.#clipboard = setTimeout(() => this.#options.emptyClipboard(), CLIPBOARD_TIME);
+    return null;
   };
 
   makeBackup: Handlers<KeeperCommands>["makeBackup"] = async (request) => {
@@ -982,7 +995,9 @@ function find(data: VaultData, id: string): Account {
 const inOrder = (accounts: Account[]) =>
   accounts.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.order - a.order);
 
-/** `counter` belongs to the last code of a counter-based account, if it may be shown. */
+/** How long a copied code stays in the clipboard, if the user wants it cleared. */
+const CLIPBOARD_TIME = 30_000;
+
 /** How long a typed code can be used, in milliseconds. */
 const TYPED_FOR = 15 * 60_000;
 
@@ -1085,6 +1100,7 @@ function runView(run: TestRun, periodSeconds: number, now: number): RunView {
   };
 }
 
+/** `counter` belongs to the last code of a counter-based account, if it may be shown. */
 async function viewOf(account: Account, now: number, counter?: number): Promise<AccountView> {
   const { id, spaceId, type, issuer, name, pinned, hash, digits, periodSeconds, sites } = account;
   const settings = { secret: fromBase64(account.secret), hash, digits };

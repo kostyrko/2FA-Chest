@@ -69,7 +69,11 @@ export class VaultService implements Handlers<PageCommands> {
     const isPasswordDue = await this.#options.device.isPasswordDue();
     const reminderHiddenFor = await this.#options.device.reminderHiddenFor();
     const workbench = await this.#options.device.workbench();
-    const always = { autoLockMinutes, lastSpace, reminderHiddenFor, workbench };
+    const clearsClipboard = await this.#options.device.clearsClipboard();
+    const always = {
+      ...{ autoLockMinutes, lastSpace, reminderHiddenFor },
+      ...{ workbench, clearsClipboard },
+    };
     const keys = { hasRecoveryKey: false, canKeyOpenBackups: false };
     const locks = { hasPassword: false, passkey: null, ...keys };
     const closed = { waitUntil: null, isPasswordDue: false, ...locks, ...always };
@@ -444,6 +448,20 @@ export class VaultService implements Handlers<PageCommands> {
       await this.#options.device.setWorkbench(on);
       return null;
     });
+
+  setClearsClipboard: Handlers<PageCommands>["setClearsClipboard"] = ({ on }) =>
+    this.#inTurn(async () => {
+      await this.#openedVault();
+      if (typeof on !== "boolean") throw new CommandError("invalid");
+      await this.#options.device.setClearsClipboard(on);
+      return null;
+    });
+
+  // Not in turn, and also after a lock: the code is in the clipboard already.
+  codeCopied: Handlers<PageCommands>["codeCopied"] = async () => {
+    if (!(await this.#options.device.clearsClipboard())) return null;
+    return this.#options.askKeeper("clearClipboard", {});
+  };
 
   setFilter: Handlers<PageCommands>["setFilter"] = (filter) =>
     this.#inTurn(async () => {
