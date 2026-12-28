@@ -995,7 +995,6 @@ function find(data: VaultData, id: string): Account {
 const inOrder = (accounts: Account[]) =>
   accounts.toSorted((a, b) => Number(b.pinned) - Number(a.pinned) || b.order - a.order);
 
-/** `counter` belongs to the last code of a counter-based account, if it may be shown. */
 /** How long a copied code stays in the clipboard, if the user wants it cleared. */
 const CLIPBOARD_TIME = 30_000;
 
@@ -1101,6 +1100,7 @@ function runView(run: TestRun, periodSeconds: number, now: number): RunView {
   };
 }
 
+/** `counter` belongs to the last code of a counter-based account, if it may be shown. */
 async function viewOf(account: Account, now: number, counter?: number): Promise<AccountView> {
   const { id, spaceId, type, issuer, name, pinned, hash, digits, periodSeconds, sites } = account;
   const settings = { secret: fromBase64(account.secret), hash, digits };
