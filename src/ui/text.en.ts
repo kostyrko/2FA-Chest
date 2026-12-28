@@ -35,6 +35,8 @@ export const text = {
     done: {
       title: "Your vault is ready",
       text: "Open 2FA Chest from the toolbar. If you don't see its icon, click the puzzle piece and pin it.",
+      early:
+        "This is an early version. Make a backup, and keep another way into each account, such as the site's own recovery codes.",
       open: "It has no lock. You can add a password at any time in Settings.",
       restore: "Do you have a backup file from another computer?",
       history:
