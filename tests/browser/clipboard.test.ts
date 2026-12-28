@@ -67,6 +67,8 @@ test("a copied code is gone from the clipboard after half a minute", async () =>
     await page.goto(url("popup/popup.html"));
     await page.getByRole("button", { name: "Copy the code for GitHub" }).click();
     const copiedAt = Date.now();
+    // Chrome copies in the background, so a paste right after the click could come too early.
+    await expect(page.getByText("Copied").first()).toBeVisible();
     expect(await pasted(page)).toMatch(/^\d{8}$/);
     // Nothing of ours is open while it happens, and locking does not stop it.
     await ask("lock");
