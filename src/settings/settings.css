@@ -17,3 +17,14 @@ section h2 {
 section select {
   max-width: 240px;
 }
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+}
+
+.links a {
+  color: var(--action);
+  font-weight: 600;
+}
