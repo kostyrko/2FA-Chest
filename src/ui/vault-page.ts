@@ -201,6 +201,16 @@ function showDamaged(): void {
       { className: "panel" },
       h("h1", {}, text.damaged.title),
       h("p", {}, text.damaged.text),
+      button(
+        text.damaged.options,
+        async () => {
+          // In a tab, because the popup would close while the user looks for a password.
+          const url = chrome.runtime.getURL("recovery/recovery.html#damaged");
+          await chrome.tabs.create({ url });
+          window.close();
+        },
+        "primary",
+      ),
     ),
   );
 }

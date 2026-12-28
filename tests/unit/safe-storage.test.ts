@@ -197,6 +197,25 @@ test("an error after the switch still counts as saved", async () => {
   expect(await contentOf(storage, "vault")).toBe("new");
 });
 
+test("going back to a copy that can be read keeps older ones, and needs only one switch", async () => {
+  const { area, storage } = await filled(4);
+  delete area.data["record:vault:4"];
+  const before = structuredClone(area.data);
+  await expect(storage.goBackTo(9)).rejects.toThrow(RangeError);
+  area.onWrite = () => {
+    throw new Error("disk full");
+  };
+  await expect(storage.goBackTo(2)).rejects.toThrow(NotSavedError);
+  expect(area.data).toEqual(before);
+  area.onWrite = (_, apply) => apply();
+  await storage.goBackTo(2);
+  expect(await storage.undoVersions()).toEqual([1]);
+  expect(await storage.read("vault")).toMatchObject({ version: 2 });
+  await storage.save([change("vault", "new")]);
+  expect(await contentOf(storage, "vault")).toBe("new");
+  expect(await storage.undoVersions()).toEqual([2, 1]);
+});
+
 test("changes made at the same time are saved one after the other", async () => {
   const { storage } = await filled(1);
   await Promise.all(["a", "b", "c"].map((content) => storage.save([change("vault", content)])));

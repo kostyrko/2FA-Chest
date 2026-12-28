@@ -155,5 +155,8 @@ test("no page has a problem that an automatic check can find", async ({ context,
   await ask("lock", {});
   await open("popup/popup.html", "2FA Chest is locked");
   await open("recovery/recovery.html", "Enter the key");
+  await open("recovery/recovery.html#damaged", "Go back to an earlier version");
+  await click("Start again…");
+  await check("start again");
   expect(all).toEqual([]);
 });

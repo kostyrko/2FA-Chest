@@ -79,6 +79,13 @@ export interface CodesRequest {
 export type AddReply =
   { added: string } | { duplicateOf: { issuer: string; name: string; space: string } };
 
+export interface RescueView {
+  /** False if there is no earlier version, or no way to open one. */
+  canGoBack: boolean;
+  hasPassword: boolean;
+  passkey: PasskeyPlace | null;
+}
+
 export type VaultState = "none" | "locked" | "unlocked" | "damaged";
 
 export type ErrorCode =
@@ -319,6 +326,15 @@ export interface PageCommands {
   setClearsClipboard: { request: { on: boolean }; reply: null };
   /** Said after every copy of a code. Does nothing unless the user wants the clipboard cleared. */
   codeCopied: { request: object; reply: null };
+  /** What can be done about a vault that can't be read or opened. */
+  rescueView: { request: object; reply: RescueView };
+  /**
+   * Opens the vault, or else its newest earlier version that can be read, which then counts.
+   * Answers `damaged` if there is none, and changes nothing then.
+   */
+  rescue: { request: { password?: string; passkeySecret?: string }; reply: { isEarlier: boolean } };
+  /** Deletes the vault and all settings. Answers `invalid` while the vault is open. */
+  startAgain: { request: object; reply: null };
   /** Remembered until the next lock, because labels must not be stored unencrypted. */
   setFilter: { request: LabelFilter; reply: null };
   /** Does nothing while the usage history is off. */
